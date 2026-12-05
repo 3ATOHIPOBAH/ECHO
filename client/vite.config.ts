@@ -13,7 +13,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: '../src-tauri/../dist',
+    outDir: 'dist',
     emptyOutDir: true,
   },
   server: {

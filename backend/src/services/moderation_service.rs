@@ -34,7 +34,7 @@ pub async fn kick_participant(
         room_id,
         actor_id,
         &req.target_user_id,
-        ModerationActionType::Kick.to_string().as_str(),
+        ModerationActionType::Kick.as_str(),
         req.reason.as_deref(),
     ).await?;
 
@@ -82,7 +82,7 @@ pub async fn mute_participant(
         room_id,
         actor_id,
         target_user_id,
-        action_type.to_string().as_str(),
+        action_type.as_str(),
         None,
     ).await?;
 
@@ -115,7 +115,7 @@ pub async fn ban_participant(
         room_id,
         actor_id,
         &req.target_user_id,
-        ModerationActionType::Ban.to_string().as_str(),
+        ModerationActionType::Ban.as_str(),
         req.reason.as_deref(),
     ).await?;
 
@@ -124,7 +124,7 @@ pub async fn ban_participant(
 
 // Вспомогательное преобразование enum в строку
 impl ModerationActionType {
-    fn to_string(&self) -> &'static str {
+    fn as_str(&self) -> &'static str {
         match self {
             ModerationActionType::Kick => "kick",
             ModerationActionType::Ban => "ban",

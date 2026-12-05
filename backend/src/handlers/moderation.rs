@@ -1,8 +1,9 @@
+use axum::Json;
 use axum::{extract::{State, Path}, http::StatusCode};
 use serde_json::json;
 use std::sync::Arc;
 use crate::state::AppState;
-use crate::middleware::auth_middleware::AuthUser;
+use crate::middleware::AuthUser;
 use crate::error::AppError;
 use crate::services::moderation_service;
 use crate::models::moderation::ModerationRequest;

@@ -1,0 +1,8 @@
+/backend/target/
+/client/node_modules/
+/client/dist/
+/client/src-tauri/target/
+**/.env
+**/*.db
+**/*.db-wal
+**/*.db-shm

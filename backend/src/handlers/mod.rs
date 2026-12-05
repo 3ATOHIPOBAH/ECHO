@@ -4,6 +4,8 @@ pub mod participants;
 pub mod moderation;
 pub mod sessions;
 pub mod health;
+pub mod profile;
+pub mod friends;
 pub mod ws;
 
 use axum::Router;
@@ -12,17 +14,27 @@ use crate::state::AppState;
 use crate::middleware::auth_middleware;
 
 pub fn router(state: Arc<AppState>) -> Router {
-    Router::new()
+    let public = Router::new()
         // Health
-        .route("/health", crate::handlers::health::health_check)
+        .route("/health", axum::routing::get(crate::handlers::health::health_check))
 
         // Auth (публичные)
         .route("/api/v1/auth/register", axum::routing::post(crate::handlers::auth::register))
         .route("/api/v1/auth/login", axum::routing::post(crate::handlers::auth::login))
-        .route("/api/v1/auth/refresh", axum::routing::post(crate::handlers::auth::refresh))
+        .route("/api/v1/auth/refresh", axum::routing::post(crate::handlers::auth::refresh));
+
+    let protected = Router::new()
         .route("/api/v1/auth/logout", axum::routing::post(crate::handlers::auth::logout))
         .route("/api/v1/auth/me", axum::routing::get(crate::handlers::auth::me))
-            .route_layer(axum::middleware::from_fn_with_state(state.clone(), auth_middleware))
+
+
+        .route("/api/v1/rooms/by-code/:code/join", axum::routing::post(rooms::join_by_code))
+
+        .route("/api/v1/friends", axum::routing::get(friends::list).post(friends::request))
+        .route("/api/v1/friends/:id", axum::routing::post(friends::accept).delete(friends::remove))
+
+        .route("/api/v1/profile", axum::routing::get(profile::me).post(profile::update))
+        .route("/api/v1/rooms/:room_id/profiles", axum::routing::get(profile::participants))
 
         // Rooms
         .route("/api/v1/rooms", axum::routing::post(crate::handlers::rooms::create_room))
@@ -48,6 +60,26 @@ pub fn router(state: Arc<AppState>) -> Router {
         // WebSocket сигнализация
         .route("/api/v1/ws/rooms/:room_id/signal", axum::routing::get(crate::handlers::ws::signal_handler))
 
+        .route_layer(axum::middleware::from_fn_with_state(state.clone(), auth_middleware));
+
+    use axum::http::{header, HeaderValue, Method};
+    let mut origins = vec![
+        HeaderValue::from_static("http://tauri.localhost"),
+        HeaderValue::from_static("https://tauri.localhost"),
+        HeaderValue::from_static("tauri://localhost"),
+    ];
+    if state.config.env == "development" {
+        origins.extend([
+            HeaderValue::from_static("http://localhost:5173"),
+            HeaderValue::from_static("http://127.0.0.1:5173"),
+        ]);
+    }
+    let cors = tower_http::cors::CorsLayer::new()
+        .allow_origin(origins)
+        .allow_methods([Method::GET, Method::POST, Method::DELETE])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
+
+    public.merge(protected).layer(cors)
         .layer(tower_http::trace::TraceLayer::new_for_http())
         .with_state(state)
 }

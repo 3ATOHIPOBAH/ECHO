@@ -4,7 +4,9 @@ version = "1.0.0"
 edition = "2021"
 
 [dependencies]
-tauri = { version = "2.0", features = ["dialog-all", "fs-all", "path-all", "updater", "tray-all", "notification-all", "window-all", "shell-all", "shell-open", "shell-execute"] }
+tauri = "2"
+tauri-plugin-notification = "2"
+thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
@@ -13,3 +15,5 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [build-dependencies]
 tauri-build = { version = "2.0", features = [] }
+[features]
+custom-protocol = ["tauri/custom-protocol"]

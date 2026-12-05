@@ -35,16 +35,16 @@ pub async fn join_room(
         return Err(AppError::UserBanned);
     }
 
-    // Проверяем лимит участников
-    let count = room_repo::get_participant_count(db, room_id).await?;
-    if count >= room.max_participants {
-        return Err(AppError::RoomFull);
-    }
-
     // Проверяем что пользователь уже не в комнате
     if participant_repo::is_user_in_room(db, room_id, user_id).await? {
         // Уже в комнате, возвращаем комнату
         return Ok(room);
+    }
+
+    // Проверяем лимит участников
+    let count = room_repo::get_participant_count(db, room_id).await?;
+    if count >= room.max_participants {
+        return Err(AppError::RoomFull);
     }
 
     // Добавляем участника
@@ -69,8 +69,8 @@ pub async fn delete_room(
     room_repo::delete(db, room_id, owner_id).await
 }
 
-pub async fn list_rooms(db: &SqlitePool) -> Result<Vec<Room>, AppError> {
-    room_repo::list_rooms(db).await
+pub async fn list_rooms(db: &SqlitePool, viewer: &str) -> Result<Vec<Room>, AppError> {
+    room_repo::list_rooms(db, viewer).await
 }
 
 pub async fn get_room(db: &SqlitePool, room_id: &str) -> Result<Room, AppError> {

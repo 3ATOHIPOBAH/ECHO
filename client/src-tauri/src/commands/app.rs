@@ -1,4 +1,4 @@
-use tauri::{AppHandle, WebviewWindow, State};
+use tauri::{AppHandle, Manager};
 use crate::state::AppState;
 use crate::error::Result;
 

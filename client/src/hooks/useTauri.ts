@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/tauri';
+import { invoke } from '@tauri-apps/api/core';
 
 export function useTauri() {
   const [appReady, setAppReady] = useState(false);
@@ -6,7 +6,7 @@ export function useTauri() {
 
   async function initialize() {
     try {
-      const ver = await invoke<string>('app.get_version');
+      const ver = await invoke<string>('get_version');
       setVersion(ver);
       setAppReady(true);
     } catch (error) {
@@ -17,7 +17,7 @@ export function useTauri() {
 
   async function checkConnection() {
     try {
-      await invoke('app.get_version');
+      await invoke('get_version');
       return true;
     } catch {
       return false;

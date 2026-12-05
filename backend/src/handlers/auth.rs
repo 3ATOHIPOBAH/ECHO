@@ -88,7 +88,7 @@ pub async fn refresh(
 
 pub async fn logout(
     State(state): State<Arc<AppState>>,
-    auth_user: crate::middleware::auth_middleware::AuthUser,
+    auth_user: crate::middleware::AuthUser,
 ) -> Result<Json<serde_json::Value>, AppError> {
     session_repo::revoke_all_for_user(&state.db, &auth_user.id).await?;
 
@@ -99,7 +99,7 @@ pub async fn logout(
 }
 
 pub async fn me(
-    auth_user: crate::middleware::auth_middleware::AuthUser,
+    auth_user: crate::middleware::AuthUser,
 ) -> Result<Json<serde_json::Value>, AppError> {
     Ok(Json(json!({
         "status": "success",

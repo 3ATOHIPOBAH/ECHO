@@ -1,12 +1,8 @@
 {
   "identifier": "default-capability",
   "description": "Базовые возможности приложения ECHO",
-  "capabilities": [
-    "window::all",
-    "dialog::all",
-    "path::all",
-    "fs::read-file",
-    "fs::read-dir",
-    "notification::all"
-  ]
+  "windows": [
+    "main"
+  ],
+  "permissions": []
 }

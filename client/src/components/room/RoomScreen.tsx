@@ -1,7 +1,8 @@
-import { useEffect, useState, useRef } from 'react';
-import { liveKitService, LiveKitConfig, LiveKitEvents } from '../../services/livekit';
-import { apiClient } from '../../services/api';
-import { BottomControlBar } from '../calls/BottomControlBar';
+import { useEffect, useRef, useState } from 'react';
+import { LiveKitService, LiveKitConfig, LiveKitEvents } from '../../services/livekit';
+import { apiClient, type PublicProfile } from '../../services/api';
+import { Room, Track, TrackEvent } from 'livekit-client';
+import { DeviceTest } from '../settings/DeviceTest';
 
 interface RoomScreenProps {
   roomId: string;
@@ -12,13 +13,95 @@ interface RoomScreenProps {
 }
 
 export function RoomScreen({ roomId, roomName, token, roomUrl, onLeave }: RoomScreenProps) {
+  const [profiles, setProfiles] = useState<Record<string, PublicProfile>>({});
+  const [self, setSelf] = useState<PublicProfile | null>(null);
+  const [speakers, setSpeakers] = useState<string[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void apiClient.accountProfile().then(({user}) => { if (active) setSelf(user); }).catch(() => undefined);
+    const refresh = () => apiClient.roomProfiles(roomId).then(({participants}) => {
+      if (active) setProfiles(Object.fromEntries(participants.map(profile => [profile.id, profile])));
+    }).catch(() => undefined);
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 3000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [roomId]);
+
+  function avatar(profile: PublicProfile | undefined, label: string, speaking: boolean) {
+    return <span aria-label={speaking ? label + ' говорит' : label}
+      className={'flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#6C5CE7]/20 font-bold ' +
+        (speaking ? 'ring-2 ring-green-400 ring-offset-2 ring-offset-[#2E333B]' : 'ring-1 ring-[#454953]')}>
+      {profile?.avatar ? <img src={profile.avatar} alt="" className="h-full w-full rounded-full object-cover" /> :
+        label.charAt(0).toUpperCase()}
+    </span>;
+  }
+
   const [participants, setParticipants] = useState<Array<{ id: string; name: string; isMuted: boolean; isSpeaking: boolean }>>([]);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
-  const [isModerator, setIsModerator] = useState(false);
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [mic, setMic] = useState(false);
+  const [camera, setCamera] = useState(false);
+  const [shareAudio, setShareAudio] = useState(false);
+  const [publishedAudio, setPublishedAudio] = useState(false);
+  const [sharePending, setSharePending] = useState(false);
+  const shareBusy = useRef(false);
+  const [sharePreview, setSharePreview] = useState<MediaStream | null>(null);
+  const previewVideo = useRef<HTMLVideoElement>(null);
+  const cameraVideo = useRef<HTMLVideoElement>(null);
+  const [testDevices, setTestDevices] = useState(false);
+  const [selectedDevices, setSelectedDevices] = useState<Partial<Record<MediaDeviceKind, string>>>({});
+
+  useEffect(() => {
+    if (previewVideo.current) previewVideo.current.srcObject = sharePreview;
+  }, [sharePreview]);
+  const [mediaError, setMediaError] = useState('');
+  const [levels, setLevels] = useState<Record<string, {volume: number; muted: boolean; video: boolean}>>({});
+  const playback = useRef(new Map<string, {volume: number; muted: boolean; video: boolean}>());
+  const remoteElements = useRef(new Map<string, {owner: string; element: HTMLMediaElement}>());
+
+  function updatePlayback(id: string, change: Partial<{volume: number; muted: boolean; video: boolean}>) {
+    const next = {volume: 100, muted: false, video: true, ...playback.current.get(id), ...change};
+    playback.current.set(id, next);
+    setLevels(previous => ({...previous, [id]: next}));
+    for (const {owner, element} of remoteElements.current.values()) {
+      if (owner !== id) continue;
+      if (element instanceof HTMLAudioElement) {
+        element.volume = next.volume / 100;
+        element.muted = next.muted;
+      } else {
+        element.hidden = !next.video;
+      }
+    }
+  }
+
+  async function mediaAction(action: () => Promise<void>) {
+    setMediaError('');
+    try { await action(); }
+    catch (error) { setMediaError(error instanceof Error ? error.message : 'Устройство недоступно'); }
+  }
+
+  useEffect(() => {
+    let active = true;
+    const update = () => navigator.mediaDevices.enumerateDevices().then(items => {
+      if (active) setDevices(items);
+    }).catch(() => undefined);
+    void update();
+    navigator.mediaDevices.addEventListener('devicechange', update);
+    return () => {
+      active = false;
+      navigator.mediaDevices.removeEventListener('devicechange', update);
+    };
+  }, []);
+  const mediaContainer = useRef<HTMLDivElement>(null);
+  const serviceRef = useRef<LiveKitService | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<'connected' | 'connecting' | 'disconnected'>('connecting');
 
   useEffect(() => {
     let mounted = true;
+    const service = new LiveKitService();
+    serviceRef.current = service;
+    const elements = new Map<string, HTMLMediaElement>();
 
     const config: LiveKitConfig = {
       url: roomUrl,
@@ -30,9 +113,9 @@ export function RoomScreen({ roomId, roomName, token, roomUrl, onLeave }: RoomSc
     const events: LiveKitEvents = {
       onParticipantJoined: (participant) => {
         if (mounted) {
-          setParticipants(prev => [...prev, {
+          setParticipants(prev => prev.some(p => p.id === participant.identity) ? prev : [...prev, {
             id: participant.identity,
-            name: participant.identity,
+            name: participant.name || participant.identity,
             isMuted: false,
             isSpeaking: false,
           }]);
@@ -44,14 +127,29 @@ export function RoomScreen({ roomId, roomName, token, roomUrl, onLeave }: RoomSc
         }
       },
       onTrackPublished: (track, publication, participant) => {
-        if (mounted) {
-          console.log('Track published:', track.kind, 'by', participant.identity);
+        if (!mounted || !mediaContainer.current || elements.has(publication.trackSid)) return;
+        const element = track.attach();
+        if (track.kind === 'video') element.className = 'mx-auto max-h-80 max-w-full rounded-lg';
+        const options = playback.current.get(participant.identity);
+        if (options) {
+          if (element instanceof HTMLAudioElement) {
+            element.volume = options.volume / 100;
+            element.muted = options.muted;
+          } else {
+            element.hidden = !options.video;
+          }
         }
+        remoteElements.current.set(publication.trackSid, {owner: participant.identity, element});
+        elements.set(publication.trackSid, element);
+        mediaContainer.current.appendChild(element);
       },
-      onTrackUnpublished: (publication, participant) => {
-        // Обработка отключения трека
+      onTrackUnpublished: (publication) => {
+        elements.get(publication.trackSid)?.remove();
+        elements.delete(publication.trackSid);
+        remoteElements.current.delete(publication.trackSid);
       },
       onActiveSpeakersChanged: (speakers) => {
+        if (mounted) setSpeakers(speakers.map(speaker => speaker.identity));
         if (mounted) {
           setParticipants(prev => prev.map(p => ({
             ...p,
@@ -61,12 +159,12 @@ export function RoomScreen({ roomId, roomName, token, roomUrl, onLeave }: RoomSc
       },
       onConnectionStateChanged: (state) => {
         if (mounted) {
-          setConnectionStatus(state === 'connected' ? 'connected' : 'connecting');
+          setConnectionStatus(state === 'connected' || state === 'disconnected' ? state : 'connecting');
         }
       },
     };
 
-    liveKitService.connect(config, events).catch((error) => {
+    service.connect(config, events).catch((error) => {
       console.error('Failed to connect to LiveKit:', error);
       if (mounted) {
         setConnectionStatus('disconnected');
@@ -75,44 +173,111 @@ export function RoomScreen({ roomId, roomName, token, roomUrl, onLeave }: RoomSc
 
     return () => {
       mounted = false;
-      liveKitService.disconnect();
+      serviceRef.current = null;
+      for (const element of elements.values()) element.remove();
+      elements.clear();
+      remoteElements.current.clear();
+      void service.disconnect();
     };
   }, [roomId, token, roomUrl]);
 
-  const handleToggleMic = async (isMuted: boolean) => {
-    await liveKitService.toggleMicrophone(isMuted);
-  };
+  useEffect(() => {
+    const element = cameraVideo.current;
+    const track = serviceRef.current?.getRoom()?.localParticipant.getTrackPublication(Track.Source.Camera)?.track;
+    if (!camera || connectionStatus !== 'connected' || !element || !track) return;
+    track.attach(element);
+    return () => { track.detach(element); };
+  }, [camera, connectionStatus, selectedDevices.videoinput]);
 
-  const handleToggleScreen = async () => {
-    if (isScreenSharing) {
-      await liveKitService.stopScreenShare();
-      setIsScreenSharing(false);
+  function getRoom(): Room {
+    const room = serviceRef.current?.getRoom();
+    if (!room || room.state !== 'connected') throw new Error('Сначала подключитесь к комнате');
+    return room;
+  }
+
+  async function toggleDevice(source: 'microphone' | 'camera') {
+    const local = getRoom().localParticipant;
+    if (source === 'microphone') {
+      await local.setMicrophoneEnabled(!local.isMicrophoneEnabled);
+      setMic(local.isMicrophoneEnabled);
     } else {
-      try {
-        await liveKitService.startScreenShare();
-        setIsScreenSharing(true);
-      } catch (error) {
-        console.error('Failed to start screen share:', error);
-      }
+      await local.setCameraEnabled(!local.isCameraEnabled);
+      setCamera(local.isCameraEnabled);
     }
-  };
+    setDevices(await navigator.mediaDevices.enumerateDevices());
+  }
 
-  const handleKick = async (userId: string) => {
+  function clearShare() {
+    setIsScreenSharing(false);
+    setPublishedAudio(false);
+    setSharePreview(null);
+  }
+
+  async function toggleShare() {
+    if (shareBusy.current) return;
+    shareBusy.current = true;
+    setSharePending(true);
     try {
-      await apiClient.kickParticipant(roomId, userId);
-      setParticipants(prev => prev.filter(p => p.id !== userId));
-    } catch (error) {
-      console.error('Failed to kick participant:', error);
+      const local = getRoom().localParticipant;
+      if (local.isScreenShareEnabled) {
+        await local.setScreenShareEnabled(false);
+        clearShare();
+        return;
+      }
+      const publication = await local.setScreenShareEnabled(true, { audio: shareAudio });
+      const videoTrack = publication?.track;
+      if (!videoTrack) throw new Error('Экран не был захвачен');
+      const audioTrack = local.getTrackPublication(Track.Source.ScreenShareAudio);
+      setIsScreenSharing(true);
+      setSharePreview(new MediaStream([videoTrack.mediaStreamTrack]));
+      setPublishedAudio(Boolean(audioTrack && !audioTrack.isMuted));
+      videoTrack.once(TrackEvent.Ended, clearShare);
+      if (shareAudio && !audioTrack) {
+        setMediaError('Источник не передал звук. Выберите источник с поддержкой звука и разрешите его захват.');
+      }
+    } finally {
+      shareBusy.current = false;
+      setSharePending(false);
     }
-  };
+  }
+
+  async function toggleShareAudio(enabled: boolean) {
+    if (!isScreenSharing) {
+      setShareAudio(enabled);
+      return;
+    }
+    if (shareBusy.current) return;
+    shareBusy.current = true;
+    setSharePending(true);
+    try {
+      const local = getRoom().localParticipant;
+      const publication = local.getTrackPublication(Track.Source.ScreenShareAudio);
+      if (!publication?.track) {
+        setShareAudio(enabled);
+        throw new Error('В текущем показе нет аудиодорожки. Остановите показ и запустите его снова, разрешив звук в выборе источника.');
+      }
+      if (enabled) await publication.unmute();
+      else await publication.mute();
+      setPublishedAudio(!publication.isMuted);
+      setShareAudio(enabled);
+    } finally {
+      shareBusy.current = false;
+      setSharePending(false);
+    }
+  }
 
   const handleLeave = async () => {
-    await liveKitService.disconnect();
-    await apiClient.leaveRoom(roomId);
-    onLeave();
+    await serviceRef.current?.disconnect();
+    try {
+      await apiClient.leaveRoom(roomId);
+    } catch (error) {
+      console.error("Could not update room membership:", error);
+    } finally {
+      onLeave();
+    }
   };
 
-  const remoteParticipants = liveKitService.getRemoteParticipants();
+
 
   return (
     <div className="flex h-full overflow-hidden">
@@ -133,51 +298,41 @@ export function RoomScreen({ roomId, roomName, token, roomUrl, onLeave }: RoomSc
         </div>
         <div className="flex-1 p-4 overflow-y-auto">
           <div className="flex items-center gap-2 mb-4">
-            <span className={`w-2 h-2 rounded-full ${connectionStatus === 'connected' ? 'bg-[#00D084]' : 'bg-[#FFAB00']}`} />
+            <span className={`w-2 h-2 rounded-full ${connectionStatus === 'connected' ? 'bg-[#00D084]' : 'bg-[#FFAB00]'}`} />
             <span className="text-xs font-medium text-[#A0A4A8]">
-              {connectionStatus === 'connected' ? 'Подключено' : 'Подключение...'}
+              {connectionStatus === 'connected' ? 'Подключено' : connectionStatus === 'connecting' ? 'Подключение...' : 'Нет соединения'}
             </span>
           </div>
           <h3 className="text-sm font-semibold text-[#6C7078] mb-3 uppercase tracking-wider">Участники</h3>
           <div className="space-y-2">
-            {[...participants, ...remoteParticipants.map(p => ({
-              id: p.identity,
-              name: p.identity,
-              isMuted: p.isMicrophoneEnabled(),
-              isSpeaking: false,
-            }))].map((p) => (
+            {self && <div className="flex items-center gap-3 rounded-lg bg-[#2E333B] p-3">
+              {avatar(profiles[self.id] ?? self, self.username, mic && speakers.includes(self.id))}
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium">{(profiles[self.id] ?? self).username} · Вы</p>
+                <p className="text-xs text-[#A0A4A8]">{mic ? speakers.includes(self.id) ? 'Говорите' : 'Микрофон включён' : 'Микрофон выключен'}</p>
+              </div>
+            </div>}
+            {participants.map((p) => (
               <div key={p.id} className="flex items-center gap-3 p-3 rounded-lg bg-[#2E333B] border border-transparent hover:bg-[#3E4450] transition-colors">
-                <div className="w-10 h-10 rounded-full bg-[#6C5CE7]/20 flex items-center justify-center text-[#6C5CE7] font-bold">
-                  {p.name.charAt(0).toUpperCase()}
-                </div>
+                {avatar(profiles[p.id], profiles[p.id]?.username ?? p.name, p.isSpeaking)}
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate">{p.name}</p>
+                                    <p className="text-sm font-medium truncate">{profiles[p.id]?.username ?? p.name}</p>
+                  <input aria-label={`Громкость: ${p.name}`} type="range" min="0" max="100"
+                    value={levels[p.id]?.volume ?? 100} onChange={(event) => updatePlayback(p.id, {volume: Number(event.target.value)})} />
+                  <label className="block text-xs">
+                    <input type="checkbox" checked={levels[p.id]?.video ?? true}
+                      onChange={(event) => updatePlayback(p.id, {video: event.target.checked})} /> Видео
+                  </label>
                   <p className="text-xs text-[#6C7078]">
                     {p.isMuted ? 'Микрофон выкл' : p.isSpeaking ? 'Говорит' : 'Подключён'}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className={`w-2 h-2 rounded-full ${p.isMuted ? 'bg-[#6C7078]' : 'bg-[#00D084']}`} />
-                  {isModerator && (
-                    <button
-                      onClick={() => handleKick(p.id)}
-                      className="p-1.5 text-[#FF4757] hover:bg-[#FF4757]/20 rounded"
-                      title="Кик"
-                    >
-                      <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                      </svg>
-                    </button>
-                  )}
-                  {!isModerator && (
-                    <button
-                      className="p-1.5 text-[#A0A4A8] hover:text-white rounded hover:bg-[#2E333B]"
-                      disabled
-                      title="Только для модератора"
-                    >
-                      🔇
-                    </button>
-                  )}
+                  <span className={`w-2 h-2 rounded-full ${p.isMuted ? 'bg-[#6C7078]' : 'bg-[#00D084]'}`} />
+                  <button type="button" aria-pressed={levels[p.id]?.muted ?? false}
+                    onClick={() => updatePlayback(p.id, {muted: !levels[p.id]?.muted})}
+                    title="Выключить звук у себя">🔇</button>
+
                 </div>
               </div>
             ))}
@@ -196,43 +351,68 @@ export function RoomScreen({ roomId, roomName, token, roomUrl, onLeave }: RoomSc
         </div>
       </div>
       <div className="flex-1 bg-[#0F1115] flex flex-col">
-        <div className="flex-1 p-8 flex items-center justify-center">
-          <div className="text-center w-full max-w-4xl">
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          <div className="mx-auto w-full max-w-4xl text-center">
             <h2 className="text-3xl font-bold text-white mb-4">{roomName}</h2>
-            <p className="text-[#6C7078"] mb-10">
-              {remoteParticipants.length} участник(ов) в комнате
+                        <div ref={mediaContainer} />
+            {sharePreview && <figure className="mx-auto my-3 max-w-xl">
+              <video ref={previewVideo} autoPlay muted playsInline className="max-h-64 w-full rounded-lg bg-black object-contain" />
+              <figcaption className="text-sm text-[#A0A4A8]">Предпросмотр вашей демонстрации</figcaption>
+            </figure>}
+            <p className="text-[#A0A4A8] mb-3">
+              {participants.length} участник(ов) в комнате
             </p>
-            {isScreenSharing ? (
-              <div className="w-full h-[400px] rounded-2xl bg-[#1A1D23] border border-[#2E333B] flex items-center justify-center">
-                <div className="text-center">
-                  <svg xmlns="http://www.w3.org/2000/svg" className="w-16 h-16 text-[#6C7078] mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                  </svg>
-                  <h3 className="text-lg font-bold text-white">Демонстрация экрана активна</h3>
-                  <p className="text-[#6C7078"]>Вы транслируете экран всем участникам</p>
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-col items-center justify-center h-full">
-                <div className="w-24 h-24 rounded-full border-2 border-[#2E333B] flex items-center justify-center mb-6">
-                  <div className="w-12 h-12 bg-[#6C5CE7] rounded-full flex items-center justify-center">
-                    <span className="text-white font-bold text-xl">U</span>
-                  </div>
-                </div>
-                <p className="text-[#6C7078"] text-lg">
-                  Подключите микрофон, чтобы начать разговор
-                </p>
-              </div>
+            {camera && connectionStatus === 'connected' && (
+              <figure className="mx-auto my-3 w-full max-w-52">
+                <video ref={cameraVideo} autoPlay muted playsInline
+                  className="aspect-video w-full rounded-lg bg-black object-cover" />
+                <figcaption className="mt-1 text-xs text-[#A0A4A8]">Ваша камера</figcaption>
+              </figure>
             )}
+            <div className="flex flex-wrap justify-center gap-2 text-xs">
+              {connectionStatus === 'connected' && (
+                <span className="rounded-full bg-[#1A1D23] px-3 py-1 text-[#D2D5DB]">
+                  {mic ? 'Микрофон включён' : 'Микрофон выключен'}
+                </span>
+              )}
+              {isScreenSharing && (
+                <span className="rounded-full bg-[#6C5CE7]/20 px-3 py-1 text-[#DDD6FE]">
+                  Идёт демонстрация экрана
+                </span>
+              )}
+            </div>
           </div>
         </div>
-        <BottomControlBar
-          isMuted={false}
-          isSpeaking={false}
-          isScreenSharing={isScreenSharing}
-          onToggleMic={handleToggleMic}
-          onToggleScreen={handleToggleScreen}
-        />
+        <div className="space-y-3 border-t border-[#2E333B] p-4">
+          <div className="flex flex-wrap gap-3">
+            <button disabled={connectionStatus !== 'connected'} onClick={() => void mediaAction(() => toggleDevice('microphone'))}>Микрофон {mic ? 'вкл' : 'выкл'}</button>
+            <button disabled={connectionStatus !== 'connected'} onClick={() => void mediaAction(() => toggleDevice('camera'))}>Камера {camera ? 'вкл' : 'выкл'}</button>
+            <button disabled={connectionStatus !== 'connected' || sharePending} onClick={() => void mediaAction(toggleShare)}>{isScreenSharing ? 'Остановить показ' : 'Показать экран'}</button>
+                        <label><input type="checkbox" checked={isScreenSharing ? publishedAudio : shareAudio} disabled={sharePending}
+              onChange={event => void mediaAction(() => toggleShareAudio(event.target.checked))} /> Звук демонстрации</label>
+            <button type="button" onClick={() => setTestDevices(true)}>Проверка устройств</button>
+          </div>
+          <div className="flex flex-wrap gap-4">
+            {([['audioinput', 'Микрофон'], ['videoinput', 'Камера'], ['audiooutput', 'Динамики']] as const).map(([kind, label]) => (
+              <label key={kind} className="text-sm">{label}
+                <select className="ml-2 bg-[#2E333B]" defaultValue="default" disabled={connectionStatus !== 'connected'}
+                  onChange={event => {
+                    const deviceId = event.target.value;
+                    void mediaAction(async () => {
+                      await getRoom().switchActiveDevice(kind, deviceId);
+                      setSelectedDevices(current => ({ ...current, [kind]: deviceId }));
+                    });
+                  }}>
+                  <option value="default">По умолчанию</option>
+                  {devices.filter(device => device.kind === kind && device.deviceId && device.deviceId !== 'default')
+                    .map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `${label} ${index + 1}`}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+          {testDevices && <DeviceTest cameraId={selectedDevices.videoinput} microphoneId={selectedDevices.audioinput} onClose={() => setTestDevices(false)} />}
+          {mediaError && <p role="alert" className="text-red-300">{mediaError}</p>}
+        </div>
       </div>
     </div>
   );

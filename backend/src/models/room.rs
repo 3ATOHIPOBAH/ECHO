@@ -9,6 +9,7 @@ pub struct Room {
     pub owner_id: String,
     pub max_participants: i32,
     pub is_public: bool,
+    pub is_permanent: bool,
     pub is_active: bool,
     pub created_at: String,
     pub updated_at: String,
@@ -20,6 +21,7 @@ pub struct CreateRoomRequest {
     pub name: String,
     pub max_participants: Option<i32>,
     pub is_public: Option<bool>,
+    pub is_permanent: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -30,6 +32,7 @@ pub struct RoomResponse {
     pub owner_id: String,
     pub max_participants: i32,
     pub participant_count: i32,
+    pub is_permanent: bool,
     pub is_active: bool,
     pub created_at: String,
 }

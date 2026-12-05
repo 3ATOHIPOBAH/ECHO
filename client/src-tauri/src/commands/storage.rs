@@ -3,7 +3,7 @@ use tauri::State;
 use crate::state::AppState;
 use crate::error::Result;
 
-#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Settings {
     pub microphone_device: Option<String>,
     pub speaker_device: Option<String>,

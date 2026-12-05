@@ -14,13 +14,17 @@ pub async fn create(
     let id = uuid::Uuid::new_v4().to_string();
     let now = chrono::Utc::now().to_rfc3339();
 
-    let log = sqlx::query_as!(
-        AuditLog,
-        r#"INSERT INTO audit_logs (id, user_id, action, resource_type, resource_id, metadata, ip_address, created_at)
+    let log = sqlx::query_as::<_, AuditLog>(r#"INSERT INTO audit_logs (id, user_id, action, resource_type, resource_id, metadata, ip_address, created_at)
            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-           RETURNING *"#,
-        id, user_id, action, resource_type, resource_id, metadata, ip_address, now
-    )
+           RETURNING *"#)
+    .bind(id)
+    .bind(user_id)
+    .bind(action)
+    .bind(resource_type)
+    .bind(resource_id)
+    .bind(metadata)
+    .bind(ip_address)
+    .bind(now)
     .fetch_one(db)
     .await?;
 
@@ -28,11 +32,8 @@ pub async fn create(
 }
 
 pub async fn get_by_room(db: &SqlitePool, room_id: &str) -> Result<Vec<AuditLog>, AppError> {
-    let logs = sqlx::query_as!(
-        AuditLog,
-        r#"SELECT * FROM audit_logs WHERE resource_type = 'room' AND resource_id = ?1 ORDER BY created_at DESC"#,
-        room_id
-    )
+    let logs = sqlx::query_as::<_, AuditLog>(r#"SELECT * FROM audit_logs WHERE resource_type = 'room' AND resource_id = ?1 ORDER BY created_at DESC"#)
+    .bind(room_id)
     .fetch_all(db)
     .await?;
 
