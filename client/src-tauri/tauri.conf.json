@@ -1,0 +1,131 @@
+{
+  "$schema": "https://schemas.tauri.app/v2/tauri-config.schema.json",
+  "productName": "ECHO",
+  "version": "1.0.0",
+  "identifier": "com.echo.client",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm run build",
+    "beforeDevCommand": "npm run dev"
+  },
+  "package": {
+    "productName": "ECHO",
+    "version": "1.0.0"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "ECHO",
+        "width": 1200,
+        "height": 800,
+        "resizable": true,
+        "fullscreen": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": false,
+        "minimizable": true,
+        "maximizable": true,
+        "closable": true,
+        "skipTaskbar": false,
+        "focus": true,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: ws: wss: http: https:;",
+      "capabilities": [
+        "capabilities/default.capabilities.json"
+      ]
+    }
+  },
+  "tauri": {
+    "allowlist": {
+      "all": false,
+      "window": {
+        "all": true,
+        "startDragging": true
+      },
+      "tray": {
+        "all": true,
+        "showIcon": true,
+        "setIcon": true,
+        "setMenu": true
+      },
+      "notification": {
+        "all": true
+      },
+      "shell": {
+        "open": true,
+        "execute": false,
+        "sidecar": false,
+        "scope": []
+      },
+      "dialog": {
+        "all": true
+      },
+      "fs": {
+        "readFile": true,
+        "writeFile": true,
+        "readDir": true,
+        "createDir": true,
+        "removeDir": true,
+        "removeFile": true,
+        "renameFile": true,
+        "copyFile": true,
+        "scope": [
+          {
+            "path": "$APPDATA/echo/*",
+            "recursive": true
+          }
+        ]
+      },
+      "path": {
+        "all": true
+      },
+      "updater": {
+        "all": false,
+        "check": true,
+        "download": true,
+        "install": true
+      }
+    },
+    "updater": {
+      "active": true,
+      "endpoints": [
+        "https://api.github.com/repos/echo-project/echo-client/releases/latest"
+      ],
+      "timeout": 0,
+      "pubkey": "",
+      "windows": {
+        "installerArgs": [
+          "/quiet",
+          "/norestart"
+        ]
+      }
+    },
+    "bundle": {
+      "active": true,
+      "targets": "msi",
+      "identifier": "com.echo.client",
+      "icon": [
+        "icons/32x32.png",
+        "icons/128x128.png",
+        "icons/128x128@2x.png",
+        "icons/icon.ico"
+      ],
+      "resources": [],
+      "externalBin": [],
+      "copyright": "© ECHO Team",
+      "category": "Communication",
+      "shortDescription": "ECHO Desktop Client",
+      "longDescription": "Secure communication desktop client built with Tauri 2",
+      "debounce": false,
+      "windows": {
+        "certificateThumbprint": "",
+        "digestAlgorithm": "sha256",
+        "timestampUrl": "http://timestamp.digicert.com"
+      }
+    }
+  }
+}

@@ -1,0 +1,1 @@
+// Capabilities are defined in JSON files under capabilities/ directory

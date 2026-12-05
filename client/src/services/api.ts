@@ -1,0 +1,129 @@
+import { Room, Participant } from '../types';
+
+const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+
+class ApiClient {
+  private token: string | null = null;
+
+  setToken(token: string) {
+    this.token = token;
+  }
+
+  private async request(
+    endpoint: string,
+    options: RequestInit = {}
+  ): Promise<Response> {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+
+    if (this.token) {
+      headers['Authorization'] = `Bearer ${this.token}`;
+    }
+
+    const response = await fetch(`${API_BASE}${endpoint}`, {
+      ...options,
+      headers: { ...headers, ...options.headers },
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.error || `HTTP ${response.status}`);
+    }
+
+    return response;
+  }
+
+  async register(email: string, username: string, password: string) {
+    const response = await this.request('/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email, username, password }),
+    });
+    return response.json();
+  }
+
+  async login(email: string, password: string) {
+    const response = await this.request('/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await response.json();
+    this.setToken(data.access_token);
+    return data;
+  }
+
+  async getProfile() {
+    const response = await this.request('/api/v1/auth/me');
+    return response.json();
+  }
+
+  async createRoom(name: string, maxParticipants: number = 20, isPublic: boolean = true) {
+    const response = await this.request('/api/v1/rooms', {
+      method: 'POST',
+      body: JSON.stringify({ name, max_participants: maxParticipants, is_public: isPublic }),
+    });
+    return response.json();
+  }
+
+  async listRooms() {
+    const response = await this.request('/api/v1/rooms');
+    return response.json();
+  }
+
+  async getRoom(roomId: string) {
+    const response = await this.request(`/api/v1/rooms/${roomId}`);
+    return response.json();
+  }
+
+  async joinRoom(roomId: string) {
+    const response = await this.request(`/api/v1/rooms/${roomId}/join`, {
+      method: 'POST',
+    });
+    return response.json();
+  }
+
+  async leaveRoom(roomId: string) {
+    const response = await this.request(`/api/v1/rooms/${roomId}/leave`, {
+      method: 'POST',
+    });
+    return response.json();
+  }
+
+  async deleteRoom(roomId: string) {
+    const response = await this.request(`/api/v1/rooms/${roomId}`, {
+      method: 'DELETE',
+    });
+    return response.json();
+  }
+
+  async getParticipants(roomId: string) {
+    const response = await this.request(`/api/v1/rooms/${roomId}/participants`);
+    return response.json();
+  }
+
+  async kickParticipant(roomId: string, targetUserId: string) {
+    const response = await this.request(`/api/v1/rooms/${roomId}/moderation/kick`, {
+      method: 'POST',
+      body: JSON.stringify({ target_user_id: targetUserId }),
+    });
+    return response.json();
+  }
+
+  async muteParticipant(roomId: string, targetUserId: string) {
+    const response = await this.request(`/api/v1/rooms/${roomId}/moderation/mute`, {
+      method: 'POST',
+      body: JSON.stringify({ target_user_id: targetUserId }),
+    });
+    return response.json();
+  }
+
+  async banParticipant(roomId: string, targetUserId: string) {
+    const response = await this.request(`/api/v1/rooms/${roomId}/moderation/ban`, {
+      method: 'POST',
+      body: JSON.stringify({ target_user_id: targetUserId }),
+    });
+    return response.json();
+  }
+}
+
+export const apiClient = new ApiClient();

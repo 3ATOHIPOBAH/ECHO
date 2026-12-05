@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetPr><tabColor rgb="FF0070C0"/></sheetPr>
+  <dimension ref="A1:F7"/>
+  <sheetViews>
+    <sheetView tabSelected="1" workbookViewId="0">
+      <selection pane="topLeft" activeCell="A1" sqref="A1"/>
+    </sheetView>
+  </sheetViews>
+  <sheetFormatPr defaultRowHeight="15"/>
+  <sheetData>
+    <row r="1" spans="1:6" customHeight="false">
+      <c r="A1" t="str"><v></v></c>
+      <c r="B1" t="str"><v>1</v></c>
+      <c r="C1" t="str"><v>2</v></c>
+      <c r="D1" t="str"><v>3</v></c>
+      <c r="E1" t="str"><v>4</v></c>
+      <c r="F1" t="str"><v>5</v></c>
+    </row>
+    <row r="2" spans="1:6" customHeight="false">
+      <c r="A2" t="str"><v>1</v></c>
+      <c r="B2" t="n"><f>=B$1*A2</f><v>1</v></c>
+      <c r="C2" t="n"><f>=C$1*A2</f><v>2</v></c>
+      <c r="D2" t="n"><f>=D$1*A2</f><v>3</v></c>
+      <c r="E2" t="n"><f>=E$1*A2</f><v>4</v></c>
+      <c r="F2" t="n"><f>=F$1*A2</f><v>5</v></c>
+    </row>
+    <row r="3" spans="1:6" customHeight="false">
+      <c r="A3" t="str"><v>2</v></c>
+      <c r="B3" t="n"><f>=B$1*A3</f><v>2</v></c>
+      <c r="C3" t="n"><f>=C$1*A3</f><v>4</v></c>
+      <c r="D3" t="n"><f>=D$1*A3</f><v>6</v></c>
+      <c r="E3" t="n"><f>=E$1*A3</f><v>8</v></c>
+      <c r="F3" t="n"><f>=F$1*A3</f><v>10</v></c>
+    </row>
+    <row r="4" spans="1:6" customHeight="false">
+      <c r="A4" t="str"><v>3</v></c>
+      <c r="B4" t="n"><f>=B$1*A4</f><v>3</v></c>
+      <c r="C4" t="n"><f>=C$1*A4</f><v>6</v></c>
+      <c r="D4" t="n"><f>=D$1*A4</f><v>9</v></c>
+      <c r="E4" t="n"><f>=E$1*A4</f><v>12</v></c>
+      <c r="F4" t="n"><f>=F$1*A4</f><v>15</v></c>
+    </row>
+    <row r="5" spans="1:6" customHeight="false">
+      <c r="A5" t="str"><v>4</v></c>
+      <c r="B5" t="n"><f>=B$1*A5</f><v>4</v></c>
+      <c r="C5" t="n"><f>=C$1*A5</f><v>8</v></c>
+      <c r="D5" t="n"><f>=D$1*A5</f><v>12</v></c>
+      <c r="E5" t="n"><f>=E$1*A5</f><v>16</v></c>
+      <c r="F5" t="n"><f>=F$1*A5</f><v>20</v></c>
+    </row>
+    <row r="6" spans="1:6" customHeight="false">
+      <c r="A6" t="str"><v>5</v></c>
+      <c r="B6" t="n"><f>=B$1*A6</f><v>5</v></c>
+      <c r="C6" t="n"><f>=C$1*A6</f><v>10</v></c>
+      <c r="D6" t="n"><f>=D$1*A6</f><v>15</v></c>
+      <c r="E6" t="n"><f>=E$1*A6</f><v>20</v></c>
+      <c r="F6" t="n"><f>=F$1*A6</f><v>25</v></c>
+    </row>
+    <row r="7" spans="1:6" customHeight="false">
+      <c r="A7" t="str"><v>Итого (сумма):</v></c>
+      <c r="B7" t="n"><f>=SUM(B2:B6)</f><v>15</v></c>
+      <c r="C7" t="n"><f>=SUM(C2:C6)</f><v>30</v></c>
+      <c r="D7" t="n"><f>=SUM(D2:D6)</f><v>45</v></c>
+      <c r="E7" t="n"><f>=SUM(E2:E6)</f><v>60</v></c>
+      <c r="F7" t="n"><f>=SUM(F2:F6)</f><v>75</v></c>
+    </row>
+  </sheetData>
+  <cols>
+    <col min="1" max="1" width="20" customWidth="1"/>
+    <col min="2" max="6" width="10" customWidth="1"/>
+  </cols>
+  <pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>
+</worksheet>

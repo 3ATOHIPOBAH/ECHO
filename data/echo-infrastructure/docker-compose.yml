@@ -1,0 +1,152 @@
+version: "3.8"
+
+services:
+  ###########################################################################
+  # REVERSE PROXY + HTTPS (Caddy)
+  ###########################################################################
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: echo-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - echo-network
+    depends_on:
+      - livekit-server
+      - rust-backend
+    labels:
+      - "com.echo.service=reverse-proxy"
+      - "com.echo.tier=edge"
+
+  ###########################################################################
+  # LIVEKIT SERVER (WebRTC media server)
+  ###########################################################################
+  livekit-server:
+    image: livekit/livekit-server:1.13
+    container_name: echo-livekit
+    restart: unless-stopped
+    command:
+      - --node=echo-node-01
+      - --bind=0.0.0.0:7880
+      - --rtc-bind=0.0.0.0:7882
+      - --tls-bind=0.0.0.0:7883
+      - --cert-file=/certs/fullchain.pem
+      - --key-file=/certs/privkey.pem
+      - --turn=turn:echo-turn:3478
+      - --turn-username=${TURN_USERNAME:-echo}
+      - --turn-secret=${TURN_SECRET:-change-me}
+      - --redis=${REDIS_URL:-redis://echo-redis:6379}
+      - --log-level=info
+    environment:
+      - LIVEKIT_API_KEY=${LIVEKIT_API_KEY}
+      - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}
+      - RUST_LOG=info
+    volumes:
+      - livekit_data:/data
+      - ./certs:/certs:ro
+    networks:
+      - echo-network
+    depends_on:
+      - echo-redis
+    labels:
+      - "com.echo.service=media-server"
+      - "com.echo.tier=core"
+
+  ###########################################################################
+  # COTURN (TURN/STUN relay for WebRTC)
+  ###########################################################################
+  echo-turn:
+    image: coturn/coturn:4.6.2
+    container_name: echo-turn
+    restart: unless-stopped
+    command:
+      - -c
+      - /etc/coturn/turnserver.conf
+    ports:
+      - "3478:3478/tcp"
+      - "3478:3478/udp"
+      - "5349:5349/tcp"
+      - "5349:5349/udp"
+      - "49152-49200:49152-49200/udp"
+    volumes:
+      - ./coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
+      - ./coturn/turn_params:/var/lib/coturn:rw
+      - ./logs/coturn:/var/log/coturn:rw
+    environment:
+      - TURN_REALM=${TURN_REALM:-echo.livekit}
+      - TURN_USERNAME=${TURN_USERNAME:-echo}
+      - TURN_SECRET=${TURN_SECRET:-change-me}
+    networks:
+      - echo-network
+    labels:
+      - "com.echo.service=turn-relay"
+      - "com.echo.tier=core"
+      - "com.echo.security=exposed"
+
+  ###########################################################################
+  # RUST BACKEND (API, auth, room management)
+  ###########################################################################
+  rust-backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: echo-backend
+    restart: unless-stopped
+    environment:
+      - DATABASE_URL=sqlite:///data/echo.db
+      - LIVEKIT_API_KEY=${LIVEKIT_API_KEY}
+      - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}
+      - LIVEKIT_URL=ws://echo-livekit:7880
+      - TURN_REALM=${TURN_REALM:-echo.livekit}
+      - TURN_SECRET=${TURN_SECRET:-change-me}
+      - RUST_LOG=info
+      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-https://echo.example.com}
+      - PORT=8080
+    volumes:
+      - backend_data:/app/data
+    networks:
+      - echo-network
+    depends_on:
+      - livekit-server
+    labels:
+      - "com.echo.service=api-backend"
+      - "com.echo.tier=application"
+
+  ###########################################################################
+  # REDIS (LiveKit state + rate limiting)
+  ###########################################################################
+  echo-redis:
+    image: redis:7.2-alpine
+    container_name: echo-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    networks:
+      - echo-network
+    labels:
+      - "com.echo.service=cache"
+      - "com.echo.tier=infrastructure"
+
+  ###########################################################################
+  # NETWORKS & VOLUMES
+  ###########################################################################
+networks:
+  echo-network:
+    driver: bridge
+    internal: false
+    ipam:
+      driver: default
+
+volumes:
+  caddy_data:
+  caddy_config:
+  livekit_data:
+  redis_data:
+  backend_data:

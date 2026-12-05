@@ -1,0 +1,73 @@
+{
+    email ${LE_EMAIL:-admin@example.com}
+    acme_ca https://acme-v02.api.letsencrypt.org/directory
+    {
+        rate_limit 0
+    }
+    log {
+        output file /var/log/caddy/access.log {
+            roll_size 10mb
+            roll_keep 5
+        }
+        format json
+    }
+    admin localhost:2019
+}
+
+###########################################################################
+# HTTP -> HTTPS redirect (port 80)
+###########################################################################
+${DOMAIN:-echo.example.com}:80 {
+    redir https://{host}{uri} 308
+}
+
+###########################################################################
+# HTTPS - LiveKit WebRTC + API
+###########################################################################
+${DOMAIN:-echo.example.com}:443 {
+    tls {
+        protocols tls1.2 tls1.3
+        ciphers TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384 TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+        curve x25519 p256
+    }
+
+    # Security headers
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+    }
+
+    # LiveKit WebRTC over HTTPS (for SDK connections)
+    reverse_proxy /livekit/* echo-livekit:7880 {
+        header_up Host {host}
+        header_up X-Real-IP {remote}
+        header_up X-Forwarded-For {remote}
+        header_up X-Forwarded-Proto {scheme}
+    }
+
+    # REST API to Rust backend
+    reverse_proxy /api/* rust-backend:8080 {
+        header_up Host {host}
+        header_up X-Real-IP {remote}
+        header_up X-Forwarded-For {remote}
+        header_up X-Forwarded-Proto {scheme}
+    }
+
+    # WebSocket for LiveKit SDK
+    reverse_proxy ws://echo-livekit:7880 {
+        header_up Host {host}
+        header_up X-Real-IP {remote}
+        header_up X-Forwarded-For {remote}
+        header_up X-Forwarded-Proto {scheme}
+        header_up Upgrade {header_upgrade}
+        header_up Connection "upgrade"
+    }
+
+    # Health check endpoint (no TLS requirement for internal monitoring)
+    handle /healthz {
+        respond "ok" 200
+    }
+}
