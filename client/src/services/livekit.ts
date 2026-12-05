@@ -3,11 +3,7 @@ import {
   LocalParticipant,
   RemoteParticipant,
   RemoteTrackPublication,
-  LocalTrackPublication,
   Track,
-  TrackSource,
-  createLocalTracks,
-  createScreenTrack,
 } from 'livekit-client';
 
 export interface LiveKitConfig {
@@ -22,24 +18,21 @@ export interface LiveKitEvents {
   onParticipantLeft: (participant: RemoteParticipant) => void;
   onTrackPublished: (track: Track, publication: RemoteTrackPublication, participant: RemoteParticipant) => void;
   onTrackUnpublished: (publication: RemoteTrackPublication, participant: RemoteParticipant) => void;
-  onActiveSpeakersChanged: (speakers: RemoteParticipant[]) => void;
+  onActiveSpeakersChanged: (speakers: readonly { identity: string }[]) => void;
   onConnectionStateChanged: (state: string) => void;
 }
 
 export class LiveKitService {
   private room: Room | null = null;
-  private config: LiveKitConfig | null = null;
   private events: LiveKitEvents | null = null;
-  private isConnected = false;
+  private connected = false;
 
   async connect(config: LiveKitConfig, events: LiveKitEvents): Promise<void> {
-    this.config = config;
     this.events = events;
 
     this.room = new Room({
       adaptiveStream: true,
       dynacast: true,
-      dynacastMaxSubscribers: 5,
     });
 
     // Подписываемся на события комнаты
@@ -51,11 +44,11 @@ export class LiveKitService {
       this.events?.onParticipantLeft(participant);
     });
 
-    this.room.on('trackPublished', (track, publication, participant) => {
+    this.room.on('trackSubscribed', (track, publication, participant) => {
       this.events?.onTrackPublished(track, publication, participant);
     });
 
-    this.room.on('trackUnpublished', (publication, participant) => {
+    this.room.on('trackUnsubscribed', (_track, publication, participant) => {
       this.events?.onTrackUnpublished(publication, participant);
     });
 
@@ -64,39 +57,17 @@ export class LiveKitService {
     });
 
     this.room.on('connectionStateChanged', (state) => {
-      this.isConnected = state === 'connected';
+      this.connected = state === 'connected';
       this.events?.onConnectionStateChanged(state);
     });
 
     // Подключаемся к комнате
-    await this.room.connect(config.url, config.token);
+    const room = this.room;
+    await room.connect(config.url, config.token);
+    if (this.room !== room) return;
+    for (const participant of room.remoteParticipants.values()) events.onParticipantJoined(participant);
 
-    // Публикуем локальный аудио и видео
-    await this.publishLocalMedia();
-  }
 
-  private async publishLocalMedia(): Promise<void> {
-    if (!this.room) return;
-
-    try {
-      // Создаём локальные треки аудио и видео
-      const [audioTrack, videoTrack] = await createLocalTracks({
-        audio: true,
-        video: { resolution: { width: 1280, height: 720 } },
-      });
-
-      await this.room.localParticipant.publishTrack(audioTrack);
-      await this.room.localParticipant.publishTrack(videoTrack);
-    } catch (error) {
-      console.error('Failed to publish local media:', error);
-      // Если камера недоступна, публикуем только аудио
-      try {
-        const [audioTrack] = await createLocalTracks({ audio: true });
-        await this.room!.localParticipant.publishTrack(audioTrack);
-      } catch (audioError) {
-        console.error('Failed to publish audio:', audioError);
-      }
-    }
   }
 
   async disconnect(): Promise<void> {
@@ -104,41 +75,25 @@ export class LiveKitService {
       await this.room.disconnect();
       this.room = null;
     }
-    this.isConnected = false;
-    this.config = null;
+    this.connected = false;
     this.events = null;
   }
 
   async toggleMicrophone(muted: boolean): Promise<void> {
     if (!this.room) return;
-    const track = this.room.localParticipant.getTrack(Track.Source.Microphone);
-    if (track) {
-      await track.setEnabled(!muted);
-    }
+    await this.room.localParticipant.setMicrophoneEnabled(!muted);
   }
 
   async toggleCamera(muted: boolean): Promise<void> {
     if (!this.room) return;
-    const track = this.room.localParticipant.getTrack(Track.Source.Camera);
-    if (track) {
-      await track.setEnabled(!muted);
-    }
+    await this.room.localParticipant.setCameraEnabled(!muted);
   }
 
   async startScreenShare(): Promise<void> {
     if (!this.room) return;
 
     try {
-      const screenTrack = await createScreenTrack({
-        video: true,
-        audio: false,
-        simulcast: true,
-      });
-
-      await this.room.localParticipant.publishTrack(screenTrack, {
-        source: Track.Source.ScreenShare,
-        name: 'screen-share',
-      });
+      await this.room.localParticipant.setScreenShareEnabled(true);
     } catch (error) {
       console.error('Failed to start screen share:', error);
       throw error;
@@ -148,13 +103,7 @@ export class LiveKitService {
   async stopScreenShare(): Promise<void> {
     if (!this.room) return;
 
-    const screenTrack = this.room.localParticipant.getTracks().find(
-      (t) => t.source === Track.Source.ScreenShare
-    );
-
-    if (screenTrack) {
-      await this.room.localParticipant.unpublishTrack(screenTrack.track);
-    }
+    await this.room.localParticipant.setScreenShareEnabled(false);
   }
 
   getRoom(): Room | null {
@@ -171,19 +120,13 @@ export class LiveKitService {
   }
 
   getParticipantByIdentity(identity: string): RemoteParticipant | undefined {
-    return this.room?.getParticipantByIdentity(identity);
+    return this.room?.remoteParticipants.get(identity);
   }
 
   isConnected(): boolean {
-    return this.isConnected;
+    return this.connected;
   }
 
-  muteParticipant(identity: string, muted: boolean): void {
-    const participant = this.getParticipantByIdentity(identity);
-    if (participant) {
-      participant.setMicrophoneEnabled(!muted);
-    }
-  }
 }
 
 // 싱글тон экземпляр

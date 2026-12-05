@@ -10,6 +10,18 @@ pub struct AuthUser {
     pub email: String,
 }
 
+#[axum::async_trait]
+impl<S: Send + Sync> axum::extract::FromRequestParts<S> for AuthUser {
+    type Rejection = AppError;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        _state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        parts.extensions.get::<Self>().cloned().ok_or(AppError::Unauthorized)
+    }
+}
+
 pub async fn auth_middleware(
     State(state): State<Arc<AppState>>,
     mut request: Request,
@@ -24,6 +36,10 @@ pub async fn auth_middleware(
         .ok_or(AppError::InvalidTokenFormat)?;
 
     let claims = Claims::decode(token, state.config.jwt_secret.as_bytes())?;
+
+    if claims.typ != "access" {
+        return Err(AppError::Unauthorized);
+    }
 
     // Проверяем что пользователь существует и активен
     let user = crate::repository::user_repo::get_by_id(&state.db, &claims.sub).await?

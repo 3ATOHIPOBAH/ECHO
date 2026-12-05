@@ -1,9 +1,57 @@
-import { Room, Participant } from '../types';
+export interface PublicProfile {
+  id: string;
+  username: string;
+  avatar: string | null;
+}
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+export interface RoomInfo {
+  id: string;
+  name: string;
+  code: string;
+  participant_count: number;
+  max_participants: number;
+  is_permanent: boolean;
+}
+
+export interface Friend {
+  id: string;
+  username: string;
+  status: 'friend' | 'incoming' | 'outgoing';
+}
+
+export interface RoomConnection {
+  room: RoomInfo;
+  livekit: { url: string; token: string };
+}
+
+const defaultApi = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+const serverKey = 'echo.server';
+
+export function serverAddress() {
+  return localStorage.getItem(serverKey) || defaultApi;
+}
+
+export function saveServerAddress(input: string) {
+  const url = new URL(input.trim() || defaultApi);
+  const localOrVpn = /^(127|26)\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(url.hostname) || url.hostname === 'localhost';
+  if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && localOrVpn)) ||
+      url.username || url.password || url.search || url.hash || url.pathname !== '/') {
+    throw new Error('Укажите HTTPS-адрес сервера или HTTP-адрес из Radmin VPN');
+  }
+  localStorage.setItem(serverKey, url.origin);
+  apiClient.clearToken();
+}
 
 class ApiClient {
   private token: string | null = null;
+
+  isSignedIn() {
+    return this.token !== null;
+  }
+
+  clearToken() {
+    this.token = null;
+  }
 
   setToken(token: string) {
     this.token = token;
@@ -21,11 +69,12 @@ class ApiClient {
       headers['Authorization'] = `Bearer ${this.token}`;
     }
 
-    const response = await fetch(`${API_BASE}${endpoint}`, {
+    const response = await fetch(`${serverAddress()}${endpoint}`, {
       ...options,
       headers: { ...headers, ...options.headers },
     });
 
+    if (response.status === 401) this.clearToken();
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
       throw new Error(errorData.error || `HTTP ${response.status}`);
@@ -52,20 +101,46 @@ class ApiClient {
     return data;
   }
 
+  async listFriends(): Promise<Friend[]> {
+    return (await this.request('/api/v1/friends')).json();
+  }
+
+  async requestFriend(username: string) {
+    await this.request('/api/v1/friends', {method: 'POST', body: JSON.stringify({ username })});
+  }
+
+  async respondToFriend(id: string, accept: boolean) {
+    await this.request(`/api/v1/friends/${encodeURIComponent(id)}`, {method: accept ? 'POST' : 'DELETE'});
+  }
+
+  async accountProfile(): Promise<{ user: PublicProfile; email: string }> {
+    return (await this.request('/api/v1/profile')).json();
+  }
+
+  async updateProfile(username: string, avatar: string | null): Promise<{ user: PublicProfile; email: string }> {
+    return (await this.request('/api/v1/profile', {
+      method: 'POST', body: JSON.stringify({ username, avatar }),
+    })).json();
+  }
+
+  async roomProfiles(roomId: string): Promise<{ participants: PublicProfile[] }> {
+    return (await this.request(`/api/v1/rooms/${encodeURIComponent(roomId)}/profiles`)).json();
+  }
+
   async getProfile() {
     const response = await this.request('/api/v1/auth/me');
     return response.json();
   }
 
-  async createRoom(name: string, maxParticipants: number = 20, isPublic: boolean = true) {
+  async createRoom(name: string, maxParticipants: number = 20, isPublic: boolean = true, isPermanent = false) {
     const response = await this.request('/api/v1/rooms', {
       method: 'POST',
-      body: JSON.stringify({ name, max_participants: maxParticipants, is_public: isPublic }),
+      body: JSON.stringify({ name, max_participants: maxParticipants, is_public: isPublic, is_permanent: isPermanent }),
     });
     return response.json();
   }
 
-  async listRooms() {
+  async listRooms(): Promise<{rooms: RoomInfo[]}> {
     const response = await this.request('/api/v1/rooms');
     return response.json();
   }
@@ -75,8 +150,15 @@ class ApiClient {
     return response.json();
   }
 
-  async joinRoom(roomId: string) {
+  async joinRoom(roomId: string): Promise<RoomConnection> {
     const response = await this.request(`/api/v1/rooms/${roomId}/join`, {
+      method: 'POST',
+    });
+    return response.json();
+  }
+
+  async joinByCode(code: string): Promise<RoomConnection> {
+    const response = await this.request(`/api/v1/rooms/by-code/${encodeURIComponent(code)}/join`, {
       method: 'POST',
     });
     return response.json();

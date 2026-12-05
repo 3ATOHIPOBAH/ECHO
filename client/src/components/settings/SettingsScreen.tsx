@@ -6,11 +6,11 @@ export function SettingsScreen() {
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-sm text-[#A0A4A8]">Микрофон</span>
-            <span className="text-sm text-[#6C7078"]">Встроенный микрофон</span>
+            <span className="text-sm text-[#6C7078]">Встроенный микрофон</span>
           </div>
           <div className="flex items-center justify-between">
             <span className="text-sm text-[#A0A4A8]">Динамики</span>
-            <span className="text-sm text-[#6C7078"]">Встроенные динамики</span>
+            <span className="text-sm text-[#6C7078]">Встроенные динамики</span>
           </div>
         </div>
       </div>

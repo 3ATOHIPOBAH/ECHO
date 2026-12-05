@@ -52,10 +52,10 @@ export function RoomListScreen() {
                 )}
               </div>
               <div className="flex items-center gap-2">
-                <span className={`text-xs font-medium ${room.isActive ? 'text-[#00D084]' : 'text-[#6C7078']}`}>
+                <span className={`text-xs font-medium ${room.isActive ? 'text-[#00D084]' : 'text-[#6C7078]'}`}>
                   {room.isActive ? '● Активна' : 'Пуста'}
                 </span>
-                <span className="text-xs text-[#6C7078"]">Войти</span>
+                <span className="text-xs text-[#6C7078]">Войти</span>
               </div>
             </div>
           ))}

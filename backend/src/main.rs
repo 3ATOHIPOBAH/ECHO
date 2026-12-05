@@ -32,9 +32,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!("Configuration loaded: {}:{}", config.host, config.port);
 
     // Подключение к базе данных
+    let options = config.database_url.parse::<sqlx::sqlite::SqliteConnectOptions>()?
+        .create_if_missing(true)
+        .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal);
     let pool = sqlx::sqlite::SqlitePoolOptions::new()
         .max_connections(10)
-        .connect(&config.database_url)
+        .connect_with(options)
         .await?;
 
     // Запуск миграций

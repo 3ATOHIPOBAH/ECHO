@@ -15,15 +15,8 @@ pub struct UpdateInfo {
 pub async fn check_for_updates(
     app: tauri::AppHandle,
 ) -> Result<Option<UpdateInfo>> {
-    let updater = app.updater_builder().build()?;
-    let update_info = updater.check().await.map_err(|e| crate::error::AppError::Updater(e.to_string()))?;
-    
-    Ok(update_info.map(|info| UpdateInfo {
-        version: info.version.to_string(),
-        date: info.date.map(|d| d.to_rfc3339()),
-        body: info.body,
-        url: info.url,
-    }))
+    let _ = app;
+    Err(crate::error::AppError::Updater("Updates are not configured".into()))
 }
 
 #[tauri::command]
@@ -34,7 +27,7 @@ pub async fn download_update(
     // Tauri Updater сам управляет скачиванием
     let _ = app;
     let _ = url;
-    Ok(())
+    Err(crate::error::AppError::Updater("Updates are not configured".into()))
 }
 
 #[tauri::command]
@@ -42,5 +35,5 @@ pub async fn install_update(
     _app: tauri::AppHandle,
     _path: String,
 ) -> Result<()> {
-    Ok(())
+    Err(crate::error::AppError::Updater("Updates are not configured".into()))
 }

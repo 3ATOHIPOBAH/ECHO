@@ -1,8 +1,8 @@
 {
   "identifier": "media-capability",
   "description": "Разрешение на доступ к медиа-устройствам",
-  "capabilities": [
-    "media-core::get-user-media",
-    "media-core::get-display-media"
-  ]
+  "windows": [
+    "main"
+  ],
+  "permissions": []
 }

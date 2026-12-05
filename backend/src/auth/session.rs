@@ -10,13 +10,14 @@ pub async fn create_session(
     user_agent: Option<&str>,
     ip_address: Option<&str>,
 ) -> Result<Session, AppError> {
-    let session = sqlx::query_as!(
-        Session,
-        r#"INSERT INTO sessions (user_id, token_hash, expires_at, user_agent, ip_address)
+    let session = sqlx::query_as::<_, Session>(r#"INSERT INTO sessions (user_id, token_hash, expires_at, user_agent, ip_address)
            VALUES (?1, ?2, ?3, ?4, ?5)
-           RETURNING *"#,
-        user_id, token_hash, expires_at, user_agent, ip_address
-    )
+           RETURNING *"#)
+    .bind(user_id)
+    .bind(token_hash)
+    .bind(expires_at)
+    .bind(user_agent)
+    .bind(ip_address)
     .fetch_one(db)
     .await?;
 
@@ -24,10 +25,8 @@ pub async fn create_session(
 }
 
 pub async fn revoke_session(db: &SqlitePool, session_id: &str) -> Result<(), AppError> {
-    sqlx::query!(
-        r#"UPDATE sessions SET revoked_at = datetime('now') WHERE id = ?1"#,
-        session_id
-    )
+    sqlx::query(r#"UPDATE sessions SET revoked_at = datetime('now') WHERE id = ?1"#)
+    .bind(session_id)
     .execute(db)
     .await?;
 
@@ -38,11 +37,8 @@ pub async fn get_session_by_token_hash(
     db: &SqlitePool,
     token_hash: &str,
 ) -> Result<Option<Session>, AppError> {
-    let session = sqlx::query_as!(
-        Session,
-        r#"SELECT * FROM sessions WHERE token_hash = ?1 AND revoked_at IS NULL AND expires_at > datetime('now')"#,
-        token_hash
-    )
+    let session = sqlx::query_as::<_, Session>(r#"SELECT * FROM sessions WHERE token_hash = ?1 AND revoked_at IS NULL AND expires_at > datetime('now')"#)
+    .bind(token_hash)
     .fetch_optional(db)
     .await?;
 

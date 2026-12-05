@@ -33,11 +33,11 @@ pub async fn init_call(
     config: CallConfig,
 ) -> Result<RoomState> {
     let mut call_state = state.call_state.write().await;
-    call_state.room_id = Some(config.room_id.clone());
+    call_state.room_id = Some(config.room_url.clone());
     call_state.is_connected = true;
 
     Ok(RoomState {
-        room_id: config.room_id,
+        room_id: config.room_url,
         participant_count: 1,
     })
 }

@@ -1,9 +1,8 @@
 {
   "identifier": "updater-capability",
   "description": "Проверка и установка обновлений",
-  "capabilities": [
-    "updater::check",
-    "updater::download",
-    "updater::install"
-  ]
+  "windows": [
+    "main"
+  ],
+  "permissions": []
 }
