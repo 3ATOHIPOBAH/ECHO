@@ -1,0 +1,47 @@
+{
+    email ${LE_EMAIL}
+    acme_ca https://acme-v02.api.letsencrypt.org/directory
+    log {
+        output file /var/log/caddy/access.log {
+            roll_size 10mb
+        }
+        format json
+    }
+    admin localhost:2019
+}
+
+${DOMAIN}:80 {
+    redir https://{host}{uri} 308
+}
+
+${DOMAIN}:443 {
+    tls {
+        protocols tls1.2 tls1.3
+        ciphers TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+        curve x25519 p256
+    }
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+    }
+
+    # REST API → Rust бэкенд
+    reverse_proxy /api/* rust-backend:8080
+
+    # WebSocket сигнализация → LiveKit
+    reverse_proxy /api/v1/ws/* echo-livekit:7880 {
+        header_up Upgrade {header_upgrade}
+        header_up Connection {header_connection}
+    }
+
+    # Прямой доступ к LiveKit RoomService (для клиентов)
+    reverse_proxy /lks/* echo-livekit:7880 {
+        header_up Upgrade {header_upgrade}
+        header_up Connection {header_connection}
+    }
+
+    # Health check
+    reverse_proxy /healthz rust-backend:8080
+}

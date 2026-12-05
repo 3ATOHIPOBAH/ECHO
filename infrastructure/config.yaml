@@ -1,0 +1,40 @@
+# LiveKit Server Configuration for ECHO
+port: 7880
+
+redis:
+  address: echo-redis:6379
+  password: ${REDIS_PASSWORD}
+
+rtc:
+  port_range_start: 50000
+  port_range_end: 60000
+  tcp_port: 7881
+  use_external_ip: true
+
+  turn_servers:
+    - host: ${TURN_REALM}
+      port: 3478
+      protocol: udp
+      secret: ${TURN_SECRET}
+      ttl: 14400
+    - host: ${TURN_REALM}
+      port: 5349
+      protocol: tls
+      secret: ${TURN_SECRET}
+      ttl: 14400
+
+  congestion_control:
+    enabled: true
+    allow_pause: true
+
+  pli_throttle:
+    low_quality: 500ms
+    mid_quality: 1s
+    high_quality: 1s
+
+  packet_buffer_size_video: 500
+  packet_buffer_size_audio: 200
+
+token_revocation:
+  enabled: true
+  ttl: 11m10s
