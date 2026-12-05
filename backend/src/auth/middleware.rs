@@ -1,0 +1,38 @@
+use axum::{extract::{State, Request}, middleware::Next, response::Response, http::header};
+use std::sync::Arc;
+use crate::state::AppState;
+use crate::auth::jwt::Claims;
+use crate::error::AppError;
+
+#[derive(Debug, Clone)]
+pub struct AuthUser {
+    pub id: String,
+    pub email: String,
+}
+
+pub async fn auth_middleware(
+    State(state): State<Arc<AppState>>,
+    mut request: Request,
+    next: Next,
+) -> Result<Response, AppError> {
+    let auth_header = request.headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .ok_or(AppError::Unauthorized)?;
+
+    let token = auth_header.strip_prefix("Bearer ")
+        .ok_or(AppError::InvalidTokenFormat)?;
+
+    let claims = Claims::decode(token, state.config.jwt_secret.as_bytes())?;
+
+    // Проверяем что пользователь существует и активен
+    let user = crate::repository::user_repo::get_by_id(&state.db, &claims.sub).await?
+        .ok_or(AppError::UserNotFound)?;
+
+    if !user.is_active {
+        return Err(AppError::UserInactive);
+    }
+
+    request.extensions_mut().insert(AuthUser { id: user.id, email: user.email });
+    Ok(next.run(request).await)
+}
