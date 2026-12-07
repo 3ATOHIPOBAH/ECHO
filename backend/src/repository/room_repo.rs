@@ -53,7 +53,7 @@ pub async fn get_by_code(db: &SqlitePool, code: &str) -> Result<Option<Room>, Ap
 }
 
 pub async fn list_rooms(db: &SqlitePool, viewer: &str) -> Result<Vec<Room>, AppError> {
-    let rooms = sqlx::query_as::<_, Room>(r#"SELECT * FROM rooms WHERE is_active = 1 AND (is_public = 1 OR owner_id = ?1) ORDER BY created_at DESC"#)
+    let rooms = sqlx::query_as::<_, Room>(r#"SELECT * FROM rooms WHERE is_active = 1 AND (is_public = 1 OR owner_id = ?1 OR EXISTS(SELECT 1 FROM participants p WHERE p.room_id = rooms.id AND p.user_id = ?1 AND p.is_banned = 0)) ORDER BY created_at DESC"#)
     .bind(viewer)
     .fetch_all(db)
     .await?;

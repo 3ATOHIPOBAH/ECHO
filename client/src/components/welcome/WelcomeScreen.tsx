@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { apiClient, serverAddress, saveServerAddress, type Friend, type RoomConnection, type RoomInfo } from '../../services/api';
+import { apiClient, serverAddress, saveServerAddress, usesHostedServer, type Friend, type RoomConnection, type RoomInfo, type ChannelInvitation } from '../../services/api';
 
 const field = 'w-full rounded-lg border border-[#2E333B] bg-[#1A1D23] px-4 py-3';
 const button = 'rounded-lg bg-[#6C5CE7] px-4 py-3 font-semibold disabled:opacity-50';
@@ -12,6 +12,7 @@ export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomConnection) => vo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<'rooms' | 'friends'>('rooms');
+  const [invitations, setInvitations] = useState<ChannelInvitation[]>([]);
   const [channels, setChannels] = useState<RoomInfo[]>([]);
   const [friends, setFriends] = useState<Friend[]>([]);
 
@@ -23,6 +24,8 @@ export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomConnection) => vo
         if (tab === 'rooms') {
           const { rooms } = await apiClient.listRooms();
           if (active) setChannels(rooms.filter(room => room.is_permanent));
+          const pending = await apiClient.channelInvitations();
+          if (active) setInvitations(pending);
         } else {
           const list = await apiClient.listFriends();
           if (active) setFriends(list);
@@ -59,11 +62,11 @@ export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomConnection) => vo
   }
 
   return (
-    <main className="flex min-h-full items-center justify-center bg-[#0F1115] p-6 text-white">
+    <main className="flex min-h-full items-center justify-center bg-[#101622] p-6 text-white">
       <div className="w-full max-w-md space-y-5">
         <header className="text-center">
           <h1 className="text-3xl font-bold">ECHO</h1>
-          <p className="mt-2 text-[#A0A4A8]">Голосовые комнаты для Windows</p>
+          <p className="mt-2 text-[#A0A4A8]">Голосовые комнаты</p>
         </header>
         {signedIn ? <>
           <nav aria-label="Разделы ECHO" className="flex gap-4">
@@ -93,6 +96,17 @@ export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomConnection) => vo
               </div>
               <label className="block text-sm"><input name="permanent" type="checkbox" /> Постоянный канал</label>
             </form>
+            {!!invitations.length && <section aria-label="Приглашения" className="space-y-2">
+              <h2 className="font-semibold">Приглашения</h2>
+              {invitations.map(invite => <div key={invite.id} className="flex flex-wrap items-center gap-3 rounded-lg bg-[#192334] p-3">
+                <span className="min-w-0 flex-1 break-words"><strong>{invite.name}</strong><br/><small>От {invite.inviter}</small></span>
+                <button type="button" disabled={busy} onClick={() => void run(async () => onRoom(await apiClient.joinRoom(invite.id)))}>Войти</button>
+                <button type="button" disabled={busy} onClick={() => void run(async () => {
+                  await apiClient.dismissInvitation(invite.id);
+                  setInvitations(current => current.filter(item => item.id !== invite.id));
+                })}>Отклонить</button>
+              </div>)}
+            </section>}
             <section aria-label="Постоянные каналы" className="space-y-2">
               <h2 className="font-semibold">Постоянные каналы</h2>
               {!channels.length && <p className="text-sm text-[#A0A4A8]">Каналов пока нет.</p>}
@@ -124,11 +138,12 @@ export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomConnection) => vo
             setSignedIn(false);
             setRegistering(false);
             setChannels([]);
+            setInvitations([]);
             setFriends([]);
             setError('');
           }}>Сменить аккаунт</button>
         </> : <>
-          <details className="rounded-lg bg-[#1A1D23] p-3">
+          {!usesHostedServer && <details className="rounded-lg bg-[#1A1D23] p-3">
             <summary className="cursor-pointer">Сервер ECHO</summary>
             <form className="mt-2 flex gap-2" onSubmit={event => submit(event, async () => {
               saveServerAddress(server);
@@ -137,7 +152,7 @@ export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomConnection) => vo
               <input aria-label="Адрес сервера ECHO" value={server} onChange={event => setServer(event.target.value)} className={field} />
               <button className={button} disabled={busy}>Сохранить</button>
             </form>
-          </details>
+          </details>}
           <form className="space-y-3" onSubmit={event => submit(event, async fields => {
             const email = String(fields.get('email')).trim();
             const password = String(fields.get('password'));

@@ -35,6 +35,7 @@ pub async fn create_room(
             owner_id: room.owner_id,
             max_participants: room.max_participants,
             participant_count: 1,
+            is_public: room.is_public,
             is_permanent: room.is_permanent,
             is_active: room.is_active,
             created_at: room.created_at,
@@ -56,6 +57,7 @@ pub async fn list_rooms(
             owner_id: r.owner_id,
             max_participants: r.max_participants,
             participant_count: 0, // Будет заполнено отдельно
+            is_public: r.is_public,
             is_permanent: r.is_permanent,
             is_active: r.is_active,
             created_at: r.created_at,
@@ -70,8 +72,10 @@ pub async fn list_rooms(
 
 pub async fn get_room(
     State(state): State<Arc<AppState>>,
+    auth_user: AuthUser,
     Path(room_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    require_visibility(&state, &auth_user, &room_id).await?;
     let room = room_service::get_room(&state.db, &room_id).await?;
     let participant_count = crate::repository::room_repo::get_participant_count(&state.db, &room_id).await?;
 
@@ -84,6 +88,7 @@ pub async fn get_room(
             owner_id: room.owner_id,
             max_participants: room.max_participants,
             participant_count,
+            is_public: room.is_public,
             is_permanent: room.is_permanent,
             is_active: room.is_active,
             created_at: room.created_at,
@@ -127,10 +132,19 @@ pub async fn join_by_code(
     let room = crate::repository::room_repo::get_by_code(&state.db, &code)
         .await?
         .ok_or(AppError::RoomNotFound)?;
-    join_room(State(state), auth_user, Path(room.id)).await
+    join_allowed(State(state), auth_user, Path(room.id)).await
 }
 
 pub async fn join_room(
+    State(state): State<Arc<AppState>>,
+    auth_user: AuthUser,
+    Path(room_id): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    require_visibility(&state, &auth_user, &room_id).await?;
+    join_allowed(State(state), auth_user, Path(room_id)).await
+}
+
+async fn join_allowed(
     State(state): State<Arc<AppState>>,
     auth_user: AuthUser,
     Path(room_id): Path<String>,
@@ -160,6 +174,7 @@ pub async fn join_room(
             owner_id: room.owner_id,
             max_participants: room.max_participants,
             participant_count,
+            is_public: room.is_public,
             is_permanent: room.is_permanent,
             is_active: room.is_active,
             created_at: room.created_at,
@@ -218,4 +233,15 @@ fn livekit_access(room_id: &str, user_id: &str) -> Result<serde_json::Value, App
         &jsonwebtoken::EncodingKey::from_secret(secret.as_bytes()),
     )?;
     Ok(json!({ "url": url, "token": token }))
+}
+async fn require_visibility(state: &AppState, auth_user: &AuthUser, room_id: &str) -> Result<(), AppError> {
+    let allowed: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM rooms r WHERE r.id = ?1 AND r.is_active = 1 AND (
+          r.is_public = 1 OR r.owner_id = ?2 OR
+          EXISTS(SELECT 1 FROM channel_invitations i WHERE i.room_id = r.id AND i.user_id = ?2) OR
+          EXISTS(SELECT 1 FROM participants p WHERE p.room_id = r.id AND p.user_id = ?2 AND p.is_banned = 0)
+        ))",
+    ).bind(room_id).bind(&auth_user.id).fetch_one(&state.db).await?;
+    if !allowed { return Err(AppError::Forbidden); }
+    Ok(())
 }

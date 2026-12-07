@@ -21,6 +21,7 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             // Инициализация состояния приложения
             let app_handle = app.app_handle();
@@ -31,6 +32,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             app::get_version,
+            app::open_chat_link,
             app::minimize_window,
             app::maximize_window,
             app::close_window,

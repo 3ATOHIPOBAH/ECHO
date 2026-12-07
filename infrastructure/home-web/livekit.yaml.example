@@ -1,0 +1,14 @@
+port: 17880
+bind_addresses:
+  - 127.0.0.1
+rtc:
+  # Подставить публичный WAN IPv4 и постоянный LAN IPv4 этого ПК.
+  use_external_ip: false
+  node_ip: "<WAN_IPV4>"
+  tcp_port: 17881
+  udp_port: 17882
+  ips:
+    includes:
+      - "<LAN_IPV4>/32"
+keys:
+  "<LIVEKIT_API_KEY>": "<LIVEKIT_API_SECRET>"

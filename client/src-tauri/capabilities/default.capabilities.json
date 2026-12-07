@@ -4,5 +4,5 @@
   "windows": [
     "main"
   ],
-  "permissions": []
+  "permissions": ["core:window:allow-set-fullscreen", "core:window:allow-is-fullscreen"]
 }

@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod channel;
 pub mod rooms;
 pub mod participants;
 pub mod moderation;
@@ -35,6 +36,14 @@ pub fn router(state: Arc<AppState>) -> Router {
 
         .route("/api/v1/profile", axum::routing::get(profile::me).post(profile::update))
         .route("/api/v1/rooms/:room_id/profiles", axum::routing::get(profile::participants))
+
+        .route("/api/v1/channel-invitations", axum::routing::get(channel::invitations))
+        .route("/api/v1/channel-invitations/:id", axum::routing::delete(channel::dismiss))
+        .route("/api/v1/rooms/:id/messages", axum::routing::get(channel::history).post(channel::send)
+            .layer(axum::extract::DefaultBodyLimit::max(7_100_000)))
+        .route("/api/v1/rooms/:id/messages/:message_id/file", axum::routing::get(channel::download))
+        .route("/api/v1/rooms/:id/settings", axum::routing::post(channel::settings))
+        .route("/api/v1/rooms/:id/invitations", axum::routing::post(channel::invite))
 
         // Rooms
         .route("/api/v1/rooms", axum::routing::post(crate::handlers::rooms::create_room))
@@ -74,6 +83,9 @@ pub fn router(state: Arc<AppState>) -> Router {
             HeaderValue::from_static("http://127.0.0.1:5173"),
         ]);
     }
+    if let Some(origin) = state.config.web_origin.as_deref() {
+        origins.push(HeaderValue::from_str(origin).expect("validated ECHO_WEB_ORIGIN"));
+    }
     let cors = tower_http::cors::CorsLayer::new()
         .allow_origin(origins)
         .allow_methods([Method::GET, Method::POST, Method::DELETE])
@@ -82,4 +94,52 @@ pub fn router(state: Arc<AppState>) -> Router {
     public.merge(protected).layer(cors)
         .layer(tower_http::trace::TraceLayer::new_for_http())
         .with_state(state)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{body::Body, http::{header, Request, StatusCode}};
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn allows_pages_origin_for_authenticated_browser_requests() {
+        let pages = "https://3atohipobah.github.io";
+        let config = crate::config::Config {
+            env: "production".into(),
+            host: "127.0.0.1".into(),
+            port: 13000,
+            database_url: "sqlite::memory:".into(),
+            jwt_secret: "test".into(),
+            jwt_access_ttl_minutes: 15,
+            jwt_refresh_ttl_days: 7,
+            max_participants_default: 20,
+            log_level: "info".into(),
+            web_origin: Some(pages.into()),
+        };
+        let state = Arc::new(AppState {
+            db: sqlx::SqlitePool::connect_lazy(&config.database_url).unwrap(),
+            config: Arc::new(config),
+            ws_hub: Arc::new(tokio::sync::RwLock::new(crate::ws::hub::RoomHub::new())),
+        });
+        let app = router(state);
+
+        for origin in [pages, "https://example.com"] {
+            let request = Request::builder()
+                .method("OPTIONS")
+                .uri("/api/v1/rooms")
+                .header(header::ORIGIN, origin)
+                .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                .header(header::ACCESS_CONTROL_REQUEST_HEADERS, "authorization,content-type")
+                .body(Body::empty())
+                .unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            let allowed = response.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN);
+            if origin == pages {
+                assert_eq!(response.status(), StatusCode::OK);
+                assert_eq!(allowed.unwrap(), pages);
+            } else {
+                assert!(allowed.is_none());
+            }
+        }
+    }
 }

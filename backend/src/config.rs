@@ -12,11 +12,23 @@ pub struct Config {
     pub jwt_refresh_ttl_days: i64,
     pub max_participants_default: i32,
     pub log_level: String,
+    pub web_origin: Option<String>,
 }
 
 impl Config {
     pub fn from_env() -> Result<Self, Box<dyn std::error::Error>> {
         dotenv().ok();
+
+        let web_origin = std::env::var("ECHO_WEB_ORIGIN").ok();
+        if let Some(origin) = web_origin.as_deref() {
+            let uri = origin.parse::<axum::http::Uri>()?;
+            let authority = uri.authority().ok_or("ECHO_WEB_ORIGIN must have a hostname")?;
+            if uri.scheme_str() != Some("https") || origin.contains('@')
+                || origin.strip_prefix("https://") != Some(authority.as_str())
+            {
+                return Err("ECHO_WEB_ORIGIN must be an HTTPS origin without a trailing slash".into());
+            }
+        }
 
         Ok(Self {
             env: std::env::var("ECHO_ENV").unwrap_or_else(|_| "development".to_string()),
@@ -37,6 +49,7 @@ impl Config {
             max_participants_default: std::env::var("ECHO_MAX_PARTICIPANTS_DEFAULT")
                 .unwrap_or_else(|_| "20".to_string())
                 .parse()?,
+            web_origin,
             log_level: std::env::var("ECHO_LOG_LEVEL").unwrap_or_else(|_| "info".to_string()),
         })
     }

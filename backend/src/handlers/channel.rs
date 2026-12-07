@@ -1,0 +1,183 @@
+use std::sync::Arc;
+use axum::{extract::{Path, Query, State}, http::StatusCode, Json};
+use serde::{Deserialize, Serialize};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use sqlx::SqlitePool;
+use crate::{error::AppError, middleware::AuthUser, state::AppState};
+
+#[derive(Deserialize)]
+pub struct History {
+    before: Option<i64>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct Message {
+    id: i64,
+    username: String,
+    body: String,
+    created_at: String,
+    attachment_name: Option<String>,
+    attachment_size: Option<i64>,
+}
+
+#[derive(Deserialize)]
+pub struct AttachmentInput {
+    name: String,
+    base64: String,
+}
+
+#[derive(Deserialize)]
+pub struct MessageInput {
+    body: String,
+    attachment: Option<AttachmentInput>,
+}
+
+async fn require_member(db: &SqlitePool, room: &str, user: &str) -> Result<(), AppError> {
+    let found: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM participants p JOIN rooms r ON r.id = p.room_id
+         WHERE r.id = ? AND r.is_active = 1 AND p.user_id = ? AND p.left_at IS NULL AND p.is_banned = 0)",
+    ).bind(room).bind(user).fetch_one(db).await?;
+    if found { Ok(()) } else { Err(AppError::Forbidden) }
+}
+
+pub async fn history(
+    State(state): State<Arc<AppState>>, user: AuthUser, Path(room): Path<String>,
+    Query(query): Query<History>,
+) -> Result<Json<Vec<Message>>, AppError> {
+    require_member(&state.db, &room, &user.id).await?;
+    let mut messages = sqlx::query_as::<_, Message>(
+        "SELECT m.id, u.username, CASE WHEN a.message_id IS NOT NULL AND m.body = char(32) THEN '' ELSE m.body END AS body,
+                m.created_at AS created_at, a.name AS attachment_name, length(a.data) AS attachment_size
+         FROM room_messages m JOIN users u ON u.id = m.user_id
+         LEFT JOIN room_attachments a ON a.message_id = m.id WHERE m.room_id = ? AND m.id < ?
+         ORDER BY m.id DESC LIMIT 50",
+    ).bind(room).bind(query.before.unwrap_or(i64::MAX)).fetch_all(&state.db).await?;
+    messages.reverse();
+    Ok(Json(messages))
+}
+
+pub async fn send(
+    State(state): State<Arc<AppState>>, user: AuthUser, Path(room): Path<String>,
+    Json(input): Json<MessageInput>,
+) -> Result<StatusCode, AppError> {
+    const FILE_LIMIT: usize = 5 * 1024 * 1024;
+    let body = input.body.trim();
+    if body.chars().count() > 2000 || (body.is_empty() && input.attachment.is_none()) {
+        return Err(AppError::Validation("Введите сообщение до 2000 символов или выберите файл".into()));
+    }
+    require_member(&state.db, &room, &user.id).await?;
+    let attachment = input.attachment.map(|file| {
+        let name = file.name.trim();
+        if name.is_empty() || name.chars().count() > 140 || matches!(name, "." | "..")
+            || name.chars().any(|c| c.is_control() || c as u32 == 92
+                || matches!(c, '/' | ':' | '<' | '>' | '"' | '|' | '?' | '*' | '\u{202e}' | '\u{202d}'))
+            || file.base64.len() > FILE_LIMIT.div_ceil(3) * 4
+        {
+            return Err(AppError::Validation("Неверное имя или размер файла".into()));
+        }
+        let bytes = STANDARD.decode(file.base64)
+            .ok().filter(|bytes| !bytes.is_empty() && bytes.len() <= FILE_LIMIT)
+            .ok_or_else(|| AppError::Validation("Размер файла должен быть от 1 байта до 5 МБ".into()))?;
+        Ok((name.to_owned(), bytes))
+    }).transpose()?;
+
+    let mut transaction = state.db.begin().await?;
+    let message: Option<i64> = sqlx::query_scalar(
+        "INSERT INTO room_messages (room_id, user_id, body, created_at)
+         SELECT r.id, p.user_id, ?1, ?2 FROM rooms r JOIN participants p ON p.room_id = r.id
+         WHERE r.id = ?3 AND r.is_active = 1 AND p.user_id = ?4 AND p.left_at IS NULL AND p.is_banned = 0
+         RETURNING id",
+    ).bind(if body.is_empty() { " " } else { body }).bind(chrono::Utc::now().to_rfc3339()).bind(room).bind(user.id)
+        .fetch_optional(&mut *transaction).await?;
+    let id = message.ok_or(AppError::Forbidden)?;
+    if let Some((name, bytes)) = attachment {
+        sqlx::query("INSERT INTO room_attachments (message_id, name, data) VALUES (?, ?, ?)")
+            .bind(id).bind(name).bind(bytes).execute(&mut *transaction).await?;
+    }
+    transaction.commit().await?;
+    Ok(StatusCode::CREATED)
+}
+
+pub async fn download(
+    State(state): State<Arc<AppState>>, user: AuthUser, Path((room, id)): Path<(String, i64)>,
+) -> Result<impl axum::response::IntoResponse, AppError> {
+    require_member(&state.db, &room, &user.id).await?;
+    let bytes: Vec<u8> = sqlx::query_scalar(
+        "SELECT a.data FROM room_attachments a JOIN room_messages m ON m.id = a.message_id
+         WHERE m.room_id = ? AND m.id = ?",
+    ).bind(room).bind(id).fetch_optional(&state.db).await?.ok_or(AppError::NotFound)?;
+    Ok(([
+        ("content-type", "application/octet-stream"),
+        ("content-disposition", "attachment"),
+        ("cache-control", "no-store"),
+        ("x-content-type-options", "nosniff"),
+    ], bytes))
+}
+#[derive(Deserialize, Serialize)]
+pub struct Settings {
+    name: String,
+    is_public: bool,
+}
+
+pub async fn settings(
+    State(state): State<Arc<AppState>>, user: AuthUser, Path(room): Path<String>,
+    Json(input): Json<Settings>,
+) -> Result<Json<Settings>, AppError> {
+    let name = input.name.trim();
+    if !(1..=100).contains(&name.chars().count()) || name.chars().any(char::is_control) {
+        return Err(AppError::Validation("Укажите название канала до 100 символов".into()));
+    }
+    let result = sqlx::query(
+        "UPDATE rooms SET name = ?, is_public = ?, updated_at = datetime('now')
+         WHERE id = ? AND owner_id = ? AND is_active = 1 AND is_permanent = 1",
+    ).bind(name).bind(input.is_public).bind(room).bind(user.id).execute(&state.db).await?;
+    if result.rows_affected() != 1 { return Err(AppError::Forbidden); }
+    Ok(Json(Settings {name: name.into(), is_public: input.is_public}))
+}
+
+#[derive(Deserialize)]
+pub struct InviteInput {
+    username: String,
+}
+
+pub async fn invite(
+    State(state): State<Arc<AppState>>, user: AuthUser, Path(room): Path<String>,
+    Json(input): Json<InviteInput>,
+) -> Result<StatusCode, AppError> {
+    let owner: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM rooms WHERE id = ? AND owner_id = ? AND is_active = 1 AND is_permanent = 1)",
+    ).bind(&room).bind(&user.id).fetch_one(&state.db).await?;
+    if !owner { return Err(AppError::Forbidden); }
+    let target: String = sqlx::query_scalar("SELECT id FROM users WHERE username = ? AND is_active = 1")
+        .bind(input.username.trim()).fetch_optional(&state.db).await?.ok_or(AppError::UserNotFound)?;
+    if target == user.id { return Err(AppError::Validation("Вы уже владелец канала".into())); }
+    sqlx::query("INSERT INTO channel_invitations(room_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING")
+        .bind(room).bind(target).execute(&state.db).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct Invitation {
+    id: String,
+    name: String,
+    inviter: String,
+}
+
+pub async fn invitations(
+    State(state): State<Arc<AppState>>, user: AuthUser,
+) -> Result<Json<Vec<Invitation>>, AppError> {
+    let invitations = sqlx::query_as::<_, Invitation>(
+        "SELECT r.id, r.name, u.username AS inviter FROM channel_invitations i
+         JOIN rooms r ON r.id = i.room_id JOIN users u ON u.id = r.owner_id
+         WHERE i.user_id = ? AND r.is_active = 1 AND r.is_permanent = 1 AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.room_id = i.room_id AND p.user_id = i.user_id) ORDER BY r.name",
+    ).bind(user.id).fetch_all(&state.db).await?;
+    Ok(Json(invitations))
+}
+
+pub async fn dismiss(
+    State(state): State<Arc<AppState>>, user: AuthUser, Path(room): Path<String>,
+) -> Result<StatusCode, AppError> {
+    sqlx::query("DELETE FROM channel_invitations WHERE room_id = ? AND user_id = ?")
+        .bind(room).bind(user.id).execute(&state.db).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

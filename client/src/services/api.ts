@@ -11,6 +11,23 @@ export interface RoomInfo {
   participant_count: number;
   max_participants: number;
   is_permanent: boolean;
+  is_public: boolean;
+  owner_id: string;
+}
+
+export interface RoomMessage {
+  id: number;
+  username: string;
+  body: string;
+  created_at: string;
+  attachment_name: string | null;
+  attachment_size: number | null;
+}
+
+export interface ChannelInvitation {
+  id: string;
+  name: string;
+  inviter: string;
 }
 
 export interface Friend {
@@ -24,11 +41,12 @@ export interface RoomConnection {
   livekit: { url: string; token: string };
 }
 
-const defaultApi = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+export const usesHostedServer = import.meta.env.MODE === 'pages';
+const defaultApi = import.meta.env.VITE_API_URL?.trim().replace(/\/$/, '') || 'http://localhost:3000';
 const serverKey = 'echo.server';
 
 export function serverAddress() {
-  return localStorage.getItem(serverKey) || defaultApi;
+  return usesHostedServer ? defaultApi : localStorage.getItem(serverKey) || defaultApi;
 }
 
 export function saveServerAddress(input: string) {
@@ -40,6 +58,10 @@ export function saveServerAddress(input: string) {
   }
   localStorage.setItem(serverKey, url.origin);
   apiClient.clearToken();
+}
+
+export class ApiError extends Error {
+  constructor(public readonly status: number, message: string) { super(message); }
 }
 
 class ApiClient {
@@ -77,7 +99,7 @@ class ApiClient {
     if (response.status === 401) this.clearToken();
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.error || `HTTP ${response.status}`);
+      throw new ApiError(response.status, errorData.error || `HTTP ${response.status}`);
     }
 
     return response;
@@ -127,6 +149,41 @@ class ApiClient {
     return (await this.request(`/api/v1/rooms/${encodeURIComponent(roomId)}/profiles`)).json();
   }
 
+  async roomMessages(id: string, before?: number): Promise<RoomMessage[]> {
+    const query = before === undefined ? '' : `?before=${before}`;
+    return (await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/messages${query}`)).json();
+  }
+
+  async sendRoomMessage(id: string, body: string, attachment?: {name: string; base64: string}) {
+    await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/messages`, {
+      method: 'POST', body: JSON.stringify({body, attachment}),
+    });
+  }
+
+  async roomAttachment(roomId: string, messageId: number) {
+    return (await this.request(`/api/v1/rooms/${encodeURIComponent(roomId)}/messages/${messageId}/file`)).blob();
+  }
+
+  async updateChannel(id: string, name: string, is_public: boolean): Promise<{name: string; is_public: boolean}> {
+    return (await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/settings`, {
+      method: 'POST', body: JSON.stringify({name, is_public}),
+    })).json();
+  }
+
+  async inviteToChannel(id: string, username: string) {
+    await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/invitations`, {
+      method: 'POST', body: JSON.stringify({username}),
+    });
+  }
+
+  async channelInvitations(): Promise<ChannelInvitation[]> {
+    return (await this.request('/api/v1/channel-invitations')).json();
+  }
+
+  async dismissInvitation(id: string) {
+    await this.request(`/api/v1/channel-invitations/${encodeURIComponent(id)}`, {method: 'DELETE'});
+  }
+
   async getProfile() {
     const response = await this.request('/api/v1/auth/me');
     return response.json();
@@ -145,7 +202,7 @@ class ApiClient {
     return response.json();
   }
 
-  async getRoom(roomId: string) {
+  async getRoom(roomId: string): Promise<{room: RoomInfo}> {
     const response = await this.request(`/api/v1/rooms/${roomId}`);
     return response.json();
   }

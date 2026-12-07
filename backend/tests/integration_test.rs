@@ -28,6 +28,7 @@ async fn setup_test_state() -> Arc<AppState> {
         jwt_refresh_ttl_days: 7,
         max_participants_default: 20,
         log_level: "debug".to_string(),
+        web_origin: None,
     };
 
     Arc::new(AppState {

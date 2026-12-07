@@ -1,0 +1,15 @@
+{$ECHO_PUBLIC_DOMAIN} {
+	@echo_api path /health /api/v1/*
+	handle @echo_api {
+		reverse_proxy 127.0.0.1:13000
+	}
+
+	@livekit_signal path /rtc /rtc/*
+	handle @livekit_signal {
+		reverse_proxy 127.0.0.1:17880
+	}
+
+	handle {
+		respond 404
+	}
+}

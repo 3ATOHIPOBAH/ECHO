@@ -281,7 +281,7 @@ export function RoomScreen({ roomId, roomName, token, roomUrl, onLeave }: RoomSc
 
   return (
     <div className="flex h-full overflow-hidden">
-      <div className="w-64 bg-[#1A1D23] border-r border-[#2E333B] flex flex-col">
+      <div className="w-48 shrink-0 bg-[#151B26] xl:w-64 border-r border-[#2E333B] flex flex-col">
         <div className="p-4 flex items-center justify-between">
           <button
             onClick={handleLeave}
@@ -350,7 +350,7 @@ export function RoomScreen({ roomId, roomName, token, roomUrl, onLeave }: RoomSc
           </button>
         </div>
       </div>
-      <div className="flex-1 bg-[#0F1115] flex flex-col">
+      <div className="flex-1 bg-[#101622] flex min-w-0 flex-col">
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           <div className="mx-auto w-full max-w-4xl text-center">
             <h2 className="text-3xl font-bold text-white mb-4">{roomName}</h2>

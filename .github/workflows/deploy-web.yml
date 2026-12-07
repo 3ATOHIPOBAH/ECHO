@@ -1,0 +1,57 @@
+name: Deploy ECHO web client
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      VITE_API_URL: ${{ vars.ECHO_PUBLIC_API_URL }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/configure-pages@v5
+        id: pages
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+        working-directory: client
+      - run: npm run build -- --mode pages
+        working-directory: client
+      - name: Check that the public API accepts the Pages origin
+        env:
+          PAGES_ORIGIN: ${{ steps.pages.outputs.origin }}
+        run: |
+          curl --fail --silent --show-error --max-time 15 --output /dev/null "${VITE_API_URL%/}/health"
+          headers="$(curl --fail --silent --show-error --max-time 15 --request OPTIONS \
+            -H "Origin: ${PAGES_ORIGIN}" \
+            -H 'Access-Control-Request-Method: POST' \
+            -H 'Access-Control-Request-Headers: authorization,content-type' \
+            --dump-header - --output /dev/null "${VITE_API_URL%/}/api/v1/rooms")"
+          printf '%s\n' "$headers" | tr -d '\r' | grep -iFx "access-control-allow-origin: ${PAGES_ORIGIN}"
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: client/dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

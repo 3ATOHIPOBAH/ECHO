@@ -32,6 +32,7 @@ pub struct RoomResponse {
     pub owner_id: String,
     pub max_participants: i32,
     pub participant_count: i32,
+    pub is_public: bool,
     pub is_permanent: bool,
     pub is_active: bool,
     pub created_at: String,
