@@ -1,0 +1,13 @@
+{
+  "version": "1.0.1",
+  "build": {
+    "beforeBuildCommand": "npm run build -- --mode radmin"
+  },
+  "bundle": {
+    "windows": {
+      "nsis": {
+        "installerHooks": "./windows/radmin-hooks.nsh"
+      }
+    }
+  }
+}

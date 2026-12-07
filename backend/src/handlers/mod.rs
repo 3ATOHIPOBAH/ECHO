@@ -118,6 +118,7 @@ mod tests {
         };
         let state = Arc::new(AppState {
             db: sqlx::SqlitePool::connect_lazy(&config.database_url).unwrap(),
+            ai: None,
             config: Arc::new(config),
             ws_hub: Arc::new(tokio::sync::RwLock::new(crate::ws::hub::RoomHub::new())),
         });

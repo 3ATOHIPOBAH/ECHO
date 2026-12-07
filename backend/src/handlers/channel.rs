@@ -18,6 +18,7 @@ pub struct Message {
     created_at: String,
     attachment_name: Option<String>,
     attachment_size: Option<i64>,
+    ai_reply: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -47,7 +48,8 @@ pub async fn history(
     require_member(&state.db, &room, &user.id).await?;
     let mut messages = sqlx::query_as::<_, Message>(
         "SELECT m.id, u.username, CASE WHEN a.message_id IS NOT NULL AND m.body = char(32) THEN '' ELSE m.body END AS body,
-                m.created_at AS created_at, a.name AS attachment_name, length(a.data) AS attachment_size
+                m.created_at AS created_at, a.name AS attachment_name, length(a.data) AS attachment_size,
+                m.ai_reply AS ai_reply
          FROM room_messages m JOIN users u ON u.id = m.user_id
          LEFT JOIN room_attachments a ON a.message_id = m.id WHERE m.room_id = ? AND m.id < ?
          ORDER BY m.id DESC LIMIT 50",
@@ -66,6 +68,24 @@ pub async fn send(
         return Err(AppError::Validation("Введите сообщение до 2000 символов или выберите файл".into()));
     }
     require_member(&state.db, &room, &user.id).await?;
+    let ai_reply = if let Some(prompt) = ai_prompt(body) {
+        if prompt.is_empty() || input.attachment.is_some() {
+            return Err(AppError::Validation("Напиши /ai и вопрос без вложения".into()));
+        }
+        let ai = state.ai.as_ref().ok_or(AppError::AiDisabled)?;
+        let _slot = ai.acquire()?;
+        let reserved = sqlx::query(
+            "UPDATE rooms SET ai_last_request_at = unixepoch()
+             WHERE id = ? AND is_active = 1
+               AND (ai_last_request_at IS NULL OR ai_last_request_at <= unixepoch() - 12)",
+        ).bind(&room).execute(&state.db).await?;
+        if reserved.rows_affected() != 1 {
+            return Err(AppError::AiBusy);
+        }
+        Some(ai.reply(prompt).await?)
+    } else {
+        None
+    };
     let attachment = input.attachment.map(|file| {
         let name = file.name.trim();
         if name.is_empty() || name.chars().count() > 140 || matches!(name, "." | "..")
@@ -83,11 +103,11 @@ pub async fn send(
 
     let mut transaction = state.db.begin().await?;
     let message: Option<i64> = sqlx::query_scalar(
-        "INSERT INTO room_messages (room_id, user_id, body, created_at)
-         SELECT r.id, p.user_id, ?1, ?2 FROM rooms r JOIN participants p ON p.room_id = r.id
-         WHERE r.id = ?3 AND r.is_active = 1 AND p.user_id = ?4 AND p.left_at IS NULL AND p.is_banned = 0
+        "INSERT INTO room_messages (room_id, user_id, body, created_at, ai_reply)
+         SELECT r.id, p.user_id, ?1, ?2, ?3 FROM rooms r JOIN participants p ON p.room_id = r.id
+         WHERE r.id = ?4 AND r.is_active = 1 AND p.user_id = ?5 AND p.left_at IS NULL AND p.is_banned = 0
          RETURNING id",
-    ).bind(if body.is_empty() { " " } else { body }).bind(chrono::Utc::now().to_rfc3339()).bind(room).bind(user.id)
+    ).bind(if body.is_empty() { " " } else { body }).bind(chrono::Utc::now().to_rfc3339()).bind(ai_reply).bind(room).bind(user.id)
         .fetch_optional(&mut *transaction).await?;
     let id = message.ok_or(AppError::Forbidden)?;
     if let Some((name, bytes)) = attachment {
@@ -96,6 +116,11 @@ pub async fn send(
     }
     transaction.commit().await?;
     Ok(StatusCode::CREATED)
+}
+
+fn ai_prompt(body: &str) -> Option<&str> {
+    let end = body.find(char::is_whitespace).unwrap_or(body.len());
+    (&body[..end] == "/ai").then(|| body[end..].trim_start())
 }
 
 pub async fn download(

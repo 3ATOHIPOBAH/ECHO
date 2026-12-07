@@ -47,6 +47,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Создание shared state
     let state = Arc::new(AppState {
         db: pool,
+        ai: services::nvidia_chat::NvidiaChat::from_env()?,
         config: Arc::new(config.clone()),
         ws_hub: Arc::new(tokio::sync::RwLock::new(ws::hub::RoomHub::new())),
     });

@@ -33,6 +33,7 @@ async fn setup_test_state() -> Arc<AppState> {
 
     Arc::new(AppState {
         db: pool,
+        ai: None,
         config: Arc::new(config),
         ws_hub: Arc::new(tokio::sync::RwLock::new(echo_backend::ws::hub::RoomHub::new())),
     })

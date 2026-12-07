@@ -79,6 +79,7 @@ export function RoomChat({id, channel}: {id: string; channel: boolean}) {
   const viewport = useRef<HTMLDivElement>(null);
   const shouldFollow = useRef(true);
   const newest = messages[messages.length - 1]?.id;
+  const askingAi = /^\s*\/ai(?:\s|$)/u.test(draft);
 
   useEffect(() => {
     let active = true;
@@ -168,6 +169,12 @@ export function RoomChat({id, channel}: {id: string; channel: boolean}) {
           <span className="block text-xs text-[#A6B0C4]">{downloadId === message.id ? 'Скачивание…' :
             `Скачать · ${((message.attachment_size ?? 0) / 1024).toFixed(1)} КБ`}</span>
         </button>}
+        {message.ai_reply && <div className="mt-2 border-l-2 border-[#8976D7] pl-3">
+          <strong className="text-xs text-[#DBD2FF]">ECHO AI</strong>
+          <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[#ECEDF5]">
+            {linkify(message.ai_reply, setLink)}
+          </p>
+        </div>}
       </article>)}
     </div>
     {(actionError || loadError) && <p role="alert" className="px-3 text-xs text-red-300">{actionError || loadError}</p>}
@@ -175,6 +182,9 @@ export function RoomChat({id, channel}: {id: string; channel: boolean}) {
       <span className="truncate">{file.name}</span>
       <button type="button" disabled={sending} onClick={() => setFile(null)}>Убрать файл</button>
     </div>}
+    {askingAi && <p className="px-3 py-1 text-xs text-[#A6B0C4]">
+      {sending ? 'ECHO AI отвечает…' : 'Текст после /ai отправляется в NVIDIA. Ответ увидят участники комнаты.'}
+    </p>}
     <form className="flex gap-2 border-t border-[#2B3344] p-3" onSubmit={event => void send(event)}>
       <label className="cursor-pointer rounded-lg bg-[#283247] px-3 py-2" title="Прикрепить файл до 5 МБ">
         <span aria-hidden="true">＋</span>
@@ -191,7 +201,7 @@ export function RoomChat({id, channel}: {id: string; channel: boolean}) {
         }} />
       </label>
       <input className="min-w-0 flex-1 rounded-lg bg-[#252E40] px-3 py-2 text-sm" aria-label="Сообщение"
-        value={draft} disabled={sending} maxLength={2000} placeholder="Написать сообщение" onChange={event => setDraft(event.target.value)} />
+        value={draft} disabled={sending} maxLength={2000} placeholder="Сообщение или /ai вопрос" onChange={event => setDraft(event.target.value)} />
       <button className="rounded-lg bg-[#7056C8] px-3 text-sm disabled:opacity-40" disabled={(!draft.trim() && !file) || sending}>Отправить</button>
     </form>
     <dialog ref={dialog} onClose={() => setLink('')} aria-labelledby="echo-link-title"

@@ -22,6 +22,7 @@ export interface RoomMessage {
   created_at: string;
   attachment_name: string | null;
   attachment_size: number | null;
+  ai_reply?: string | null;
 }
 
 export interface ChannelInvitation {
