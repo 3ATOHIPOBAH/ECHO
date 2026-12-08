@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { DiscoveryBadge, ProfileTag, defaultTagColor } from '../ProfileTag';
 import { apiClient } from '../../services/api';
 
 export function AccountSettings() {
@@ -6,6 +7,9 @@ export function AccountSettings() {
   const [email, setEmail] = useState('');
   const [avatar, setAvatar] = useState<string | null>(null);
   const [nicknameColor, setNicknameColor] = useState<string | null>(null);
+  const [tagText, setTagText] = useState('');
+  const [tagColor, setTagColor] = useState(defaultTagColor);
+  const [badge, setBadge] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -19,6 +23,9 @@ export function AccountSettings() {
       setEmail(email);
       setAvatar(user.avatar);
       setNicknameColor(user.nickname_color ?? null);
+      setTagText(user.tag_text ?? '');
+      setTagColor(user.tag_color ?? defaultTagColor);
+      setBadge(user.discovery_badge ?? null);
       setReady(true);
     }).catch(error => { if (active) setMessage(error.message); });
     return () => { active = false; };
@@ -51,10 +58,13 @@ export function AccountSettings() {
     setBusy(true);
     setMessage('');
     try {
-      const {user} = await apiClient.updateProfile(username.trim(), avatar, nicknameColor);
+      const {user} = await apiClient.updateProfile(username.trim(), avatar, nicknameColor, tagText.trim(), tagColor);
       setUsername(user.username);
       setAvatar(user.avatar);
       setNicknameColor(user.nickname_color ?? null);
+      setTagText(user.tag_text ?? '');
+      setTagColor(user.tag_color ?? defaultTagColor);
+      setBadge(user.discovery_badge ?? null);
       setMessage('Профиль сохранён');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Не удалось сохранить профиль'); }
     finally { setBusy(false); }
@@ -90,6 +100,21 @@ export function AccountSettings() {
         {nicknameColor && <button type="button" disabled={busy} onClick={() => setNicknameColor(null)}
           className="min-h-11 px-2 text-sm text-[#C8BFED]">Сбросить цвет</button>}
       </div>
+      <fieldset className="space-y-2 border-t border-[#354157] pt-3">
+        <label className="block">Тег профиля
+          <input value={tagText} disabled={busy}
+            onChange={event => setTagText(Array.from(event.target.value).slice(0, 20).join(''))}
+            className="block w-full rounded-md bg-[#2E333B] p-2" />
+        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex items-center gap-2 text-sm">Цвет тега
+            <input type="color" value={tagColor} disabled={busy} onChange={event => setTagColor(event.target.value)} />
+          </label>
+          <ProfileTag text={tagText.trim()} color={tagColor} />
+          <DiscoveryBadge text={badge} />
+          {!!tagText && <button type="button" disabled={busy} onClick={() => setTagText('')}>Убрать тег</button>}
+        </div>
+      </fieldset>
       <p className="break-all text-sm text-[#A0A4A8]">{email}</p>
       <button className="rounded-lg bg-[#6C5CE7] px-4 py-2" disabled={busy}>Сохранить</button>
     </form>}

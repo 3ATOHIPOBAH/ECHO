@@ -1,3 +1,4 @@
+import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { apiClient, type RoomMessage } from '../../services/api';
@@ -227,9 +228,11 @@ export function RoomChat({id, channel, visible, accountId, jump}: {
               (mine ? 'ml-auto bg-[#30274A] ' : 'mr-auto bg-[#1D2535] ') +
               (reply?.id === message.id || highlighted === message.id ? 'ring-2 ring-[#B9A6FF]' : '')}>
             <div className="flex flex-wrap items-baseline gap-x-2">
+              <DiscoveryBadge text={message.discovery_badge} />
               <strong className="break-all text-xs text-[#DBD2FF]" style={{color: message.nickname_color ?? undefined}}>
                 {message.username}
               </strong>
+              <ProfileTag text={message.tag_text} color={message.tag_color} />
               <time className="text-[11px] text-[#A6B0C4]" dateTime={message.created_at}>
                 {new Date(message.created_at).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})}
               </time>

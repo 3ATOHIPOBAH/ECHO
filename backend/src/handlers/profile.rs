@@ -9,6 +9,9 @@ pub struct Profile {
     username: String,
     avatar: Option<String>,
     nickname_color: Option<String>,
+    tag_text: Option<String>,
+    tag_color: Option<String>,
+    discovery_badge: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -16,6 +19,8 @@ pub struct ProfileUpdate {
     username: String,
     avatar: Option<String>,
     nickname_color: Option<String>,
+    tag_text: Option<String>,
+    tag_color: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -25,7 +30,7 @@ pub struct Me {
 }
 
 pub async fn me(State(state): State<Arc<AppState>>, user: AuthUser) -> Result<Json<Me>, AppError> {
-    let profile = sqlx::query_as::<_, Profile>("SELECT id, username, avatar, nickname_color FROM users WHERE id = ?")
+    let profile = sqlx::query_as::<_, Profile>("SELECT id, username, avatar, nickname_color, tag_text, tag_color, (SELECT label FROM discovery_badges WHERE user_id = users.id) AS discovery_badge FROM users WHERE id = ?")
         .bind(&user.id).fetch_one(&state.db).await?;
     Ok(Json(Me { user: profile, email: user.email }))
 }
@@ -52,13 +57,33 @@ pub async fn update(
         return Err(AppError::Validation("Укажите цвет в формате #RRGGBB".into()));
     }
     let color = color.map(str::to_ascii_uppercase);
+    let tag = input.tag_text.as_deref().map(str::trim);
+    if tag.is_some_and(|text| text.chars().count() > 20 || text.chars().any(|c|
+        c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')))
+    {
+        return Err(AppError::Validation("Тег может содержать до 20 видимых символов".into()));
+    }
+    if tag.zip(crate::services::price_quote::badge_label()).is_some_and(|(tag, badge)| tag.eq_ignore_ascii_case(&badge)) {
+        return Err(AppError::Validation("Этот текст тега зарезервирован".into()));
+    }
+    let tag_color = input.tag_color.as_deref().map(str::trim);
+    if tag_color.is_some_and(|value| !(value.len() == 7 && value.starts_with('#') &&
+        value.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)))
+    {
+        return Err(AppError::Validation("Укажите цвет тега в формате #RRGGBB".into()));
+    }
+    let tag_color = tag_color.map(str::to_ascii_uppercase);
     let result = sqlx::query_as::<_, Profile>(
         "UPDATE users
          SET username = ?1, avatar = ?2, updated_at = datetime('now'),
-             nickname_color = CASE WHEN ?3 IS NULL THEN nickname_color ELSE NULLIF(?3, '') END
-         WHERE id = ?4
-         RETURNING id, username, avatar, nickname_color",
-    ).bind(name).bind(&input.avatar).bind(color).bind(&user.id).fetch_one(&state.db).await;
+             nickname_color = CASE WHEN ?3 IS NULL THEN nickname_color ELSE NULLIF(?3, '') END,
+             tag_text = CASE WHEN ?4 IS NULL THEN tag_text ELSE NULLIF(?4, '') END,
+             tag_color = CASE WHEN ?4 IS NULL THEN tag_color WHEN ?4 = '' THEN NULL ELSE coalesce(?5, tag_color, '#B9A6FF') END
+         WHERE id = ?6
+         RETURNING id, username, avatar, nickname_color, tag_text, tag_color,
+             (SELECT label FROM discovery_badges WHERE user_id = users.id) AS discovery_badge",
+    ).bind(name).bind(&input.avatar).bind(color).bind(tag).bind(tag_color)
+        .bind(&user.id).fetch_one(&state.db).await;
     let profile = match result {
         Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
             return Err(AppError::Validation("Такой ник уже занят".into()));
@@ -75,7 +100,8 @@ pub async fn participants(
         return Err(AppError::Forbidden);
     }
     let users = sqlx::query_as::<_, Profile>(
-        "SELECT u.id, u.username, u.avatar, u.nickname_color FROM participants p
+        "SELECT u.id, u.username, u.avatar, u.nickname_color, u.tag_text, u.tag_color,
+                (SELECT label FROM discovery_badges WHERE user_id = u.id) AS discovery_badge FROM participants p
          JOIN users u ON u.id = p.user_id
          JOIN rooms r ON r.id = p.room_id
          WHERE p.room_id = ? AND p.is_banned = 0 AND u.is_active = 1 AND r.is_active = 1

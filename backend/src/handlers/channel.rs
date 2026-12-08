@@ -16,6 +16,9 @@ pub struct Message {
     user_id: String,
     username: String,
     nickname_color: Option<String>,
+    tag_text: Option<String>,
+    tag_color: Option<String>,
+    discovery_badge: Option<String>,
     body: String,
     created_at: String,
     attachment_name: Option<String>,
@@ -55,7 +58,8 @@ pub async fn history(
 ) -> Result<Json<Vec<Message>>, AppError> {
     require_member(&state.db, &room, &user.id).await?;
     let mut messages = sqlx::query_as::<_, Message>(
-        "SELECT m.id, m.user_id, u.username, u.nickname_color,
+        "SELECT m.id, m.user_id, u.username, u.nickname_color, u.tag_text, u.tag_color,
+                (SELECT label FROM discovery_badges WHERE user_id = u.id) AS discovery_badge,
                 CASE WHEN a.message_id IS NOT NULL AND m.body = char(32) THEN '' ELSE m.body END AS body,
                 m.created_at AS created_at, a.name AS attachment_name, length(a.data) AS attachment_size, m.ai_reply,
                 original.id AS reply_to, author.username AS reply_username, author.nickname_color AS reply_color,
@@ -90,7 +94,11 @@ pub async fn send(
             return Err(AppError::Validation("Сообщение для ответа недоступно".into()));
         }
     }
-    let ai_reply = if let Some(prompt) = ai_prompt(body) {
+    let prompt = ai_prompt(body);
+    let price_requested = input.attachment.is_none() && crate::services::price_quote::requested(prompt);
+    let ai_reply = if price_requested {
+        Some(crate::services::price_quote::reply().await)
+    } else if let Some(prompt) = prompt {
         if prompt.is_empty() || input.attachment.is_some() {
             return Err(AppError::Validation("Напиши /ai и вопрос без вложения".into()));
         }
@@ -134,6 +142,16 @@ pub async fn send(
         .bind(chrono::Utc::now().to_rfc3339()).bind(ai_reply).bind(input.reply_to)
         .bind(&room).bind(&user.id).fetch_optional(&mut *transaction).await?;
     let id = message.ok_or(AppError::Forbidden)?;
+    if price_requested {
+        if let Some(label) = crate::services::price_quote::badge_label() {
+            let award = sqlx::query("INSERT INTO discovery_badges (slot, user_id, label) VALUES (1, ?, ?) ON CONFLICT(slot) DO NOTHING")
+                .bind(&user.id).bind(&label).execute(&mut *transaction).await?;
+            if award.rows_affected() == 1 {
+                sqlx::query("UPDATE room_messages SET ai_reply = ai_reply || ? WHERE id = ?")
+                    .bind(format!("\nПервый нашедший получает знак {label}.")).bind(id).execute(&mut *transaction).await?;
+            }
+        }
+    }
     if let Some((name, bytes)) = attachment {
         sqlx::query("INSERT INTO room_attachments (message_id, name, data) VALUES (?, ?, ?)")
             .bind(id).bind(name).bind(bytes).execute(&mut *transaction).await?;

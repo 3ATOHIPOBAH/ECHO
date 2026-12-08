@@ -1,3 +1,4 @@
+import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
 import { useEffect, useRef, useState } from 'react';
 import { LiveKitService, LiveKitConfig, LiveKitEvents } from '../../services/livekit';
 import { apiClient, type PublicProfile, type RoomConnection } from '../../services/api';
@@ -465,8 +466,9 @@ export function RoomScreen({
                 {avatar(profile, profile.username, speaking)}
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium" style={{color: profile.nickname_color ?? undefined}}>
-                    {profile.username}{self?.id === profile.id ? ' · Вы' : ''}
+                    <DiscoveryBadge text={profile.discovery_badge} />{" "}{profile.username}{self?.id === profile.id ? ' · Вы' : ''}
                   </p>
+                  <ProfileTag text={profile.tag_text} color={profile.tag_color} />
                   {active && <p className="text-xs text-green-300">Онлайн · В звонке</p>}
                   {remote && <>
                     <input aria-label={`Громкость: ${profile.username}`} type="range" min="0" max="100"

@@ -1,3 +1,4 @@
+import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
 import { useEffect, useState, type FormEvent } from 'react';
 import { apiClient, serverAddress, saveServerAddress, usesHostedServer, type Friend, type RoomEntry, type RoomInfo, type ChannelInvitation, type ChannelUnread } from '../../services/api';
 
@@ -161,7 +162,8 @@ export function WelcomeScreen({ onRoom, unread, onSignOut }: {
             </form>
             {!friends.length && <p className="text-sm text-[#A0A4A8]">Друзей и заявок пока нет.</p>}
             {friends.map(friend => <div key={friend.id} className="flex flex-wrap items-center gap-3 rounded-lg bg-[#1A1D23] p-3">
-              <strong style={{color: friend.nickname_color ?? undefined}}>{friend.username}</strong>
+              <strong style={{color: friend.nickname_color ?? undefined}}><DiscoveryBadge text={friend.discovery_badge} />{" "}{friend.username}</strong>
+              <ProfileTag text={friend.tag_text} color={friend.tag_color} />
               <span className="text-sm text-[#A0A4A8]">{friend.status === 'friend' ? 'Друг' : friend.status === 'incoming' ? 'Входящая заявка' : 'Заявка отправлена'}</span>
               {friend.status === 'incoming' &&
                 <button type="button" disabled={busy} onClick={() => void run(() => respond(friend.id, true))}>Принять</button>}

@@ -8,6 +8,9 @@ pub struct Friend {
     id: String,
     username: String,
     nickname_color: Option<String>,
+    tag_text: Option<String>,
+    tag_color: Option<String>,
+    discovery_badge: Option<String>,
     status: String,
 }
 
@@ -18,7 +21,8 @@ pub struct FriendRequest {
 
 pub async fn list(State(state): State<Arc<AppState>>, user: AuthUser) -> Result<Json<Vec<Friend>>, AppError> {
     let rows = sqlx::query_as::<_, Friend>(
-        "SELECT u.id, u.username, u.nickname_color,
+        "SELECT u.id, u.username, u.nickname_color, u.tag_text, u.tag_color,
+            (SELECT label FROM discovery_badges WHERE user_id = u.id) AS discovery_badge,
             CASE WHEN f.accepted THEN 'friend'
                  WHEN f.requested_by = ?1 THEN 'outgoing' ELSE 'incoming' END AS status
          FROM friendships f

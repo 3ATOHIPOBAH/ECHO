@@ -3,6 +3,9 @@ export interface PublicProfile {
   username: string;
   avatar: string | null;
   nickname_color?: string | null;
+  tag_text?: string | null;
+  tag_color?: string | null;
+  discovery_badge?: string | null;
 }
 
 export interface RoomInfo {
@@ -21,6 +24,9 @@ export interface RoomMessage {
   user_id?: string;
   username: string;
   nickname_color?: string | null;
+  tag_text?: string | null;
+  tag_color?: string | null;
+  discovery_badge?: string | null;
   body: string;
   created_at: string;
   attachment_name: string | null;
@@ -44,6 +50,9 @@ export interface Friend {
   id: string;
   username: string;
   nickname_color?: string | null;
+  tag_text?: string | null;
+  tag_color?: string | null;
+  discovery_badge?: string | null;
   status: 'friend' | 'incoming' | 'outgoing';
 }
 
@@ -174,9 +183,10 @@ class ApiClient {
     return (await this.request('/api/v1/profile')).json();
   }
 
-  async updateProfile(username: string, avatar: string | null, nicknameColor: string | null): Promise<{ user: PublicProfile; email: string }> {
+  async updateProfile(username: string, avatar: string | null, nicknameColor: string | null,
+    tagText: string, tagColor: string): Promise<{ user: PublicProfile; email: string }> {
     return (await this.request('/api/v1/profile', {
-      method: 'POST', body: JSON.stringify({ username, avatar, nickname_color: nicknameColor ?? '' }),
+      method: 'POST', body: JSON.stringify({ username, avatar, nickname_color: nicknameColor ?? '', tag_text: tagText, tag_color: tagColor }),
     })).json();
   }
 
