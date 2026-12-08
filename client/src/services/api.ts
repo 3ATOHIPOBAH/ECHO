@@ -47,8 +47,11 @@ export interface Friend {
   status: 'friend' | 'incoming' | 'outgoing';
 }
 
-export interface RoomConnection {
+export interface RoomEntry {
   room: RoomInfo;
+}
+
+export interface RoomConnection extends RoomEntry {
   livekit: { url: string; token: string };
 }
 
@@ -235,8 +238,15 @@ class ApiClient {
     return response.json();
   }
 
-  async joinByCode(code: string): Promise<RoomConnection> {
-    const response = await this.request(`/api/v1/rooms/by-code/${encodeURIComponent(code)}/join`, {
+  async enterRoom(roomId: string): Promise<RoomEntry> {
+    const response = await this.request(`/api/v1/rooms/${encodeURIComponent(roomId)}/join?chat_only=true`, {
+      method: 'POST',
+    });
+    return response.json();
+  }
+
+  async enterRoomByCode(code: string): Promise<RoomEntry> {
+    const response = await this.request(`/api/v1/rooms/by-code/${encodeURIComponent(code)}/join?chat_only=true`, {
       method: 'POST',
     });
     return response.json();

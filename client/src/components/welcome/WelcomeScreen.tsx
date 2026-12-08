@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { apiClient, serverAddress, saveServerAddress, usesHostedServer, type Friend, type RoomConnection, type RoomInfo, type ChannelInvitation } from '../../services/api';
+import { apiClient, serverAddress, saveServerAddress, usesHostedServer, type Friend, type RoomEntry, type RoomInfo, type ChannelInvitation } from '../../services/api';
 
 const field = 'w-full min-w-0 rounded-lg border border-[#2E333B] bg-[#1A1D23] px-4 py-3';
 const button = 'rounded-lg bg-[#6C5CE7] px-4 py-3 font-semibold disabled:opacity-50';
 
-export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomConnection) => void }) {
+export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomEntry) => void }) {
   const [server, setServer] = useState(serverAddress);
   const [serverReachable, setServerReachable] = useState(false);
   const [signedIn, setSignedIn] = useState(apiClient.isSignedIn());
@@ -83,7 +83,7 @@ export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomConnection) => vo
           </nav>
           {tab === 'rooms' ? <>
             <form className="flex gap-2" onSubmit={event => submit(event, async fields => {
-              onRoom(await apiClient.joinByCode(String(fields.get('code')).trim().toUpperCase()));
+              onRoom(await apiClient.enterRoomByCode(String(fields.get('code')).trim().toUpperCase()));
             })}>
               <input name="code" aria-label="Код комнаты" placeholder="Код комнаты" className={field}
                 pattern="[A-Za-z0-9]{6}" maxLength={6} required />
@@ -95,7 +95,7 @@ export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomConnection) => vo
               const permanent = fields.get('permanent') === 'on';
               const { room } = await apiClient.createRoom(name, 20, true, permanent);
               if (permanent) setChannels(previous => [room, ...previous.filter(item => item.id !== room.id)]);
-              else onRoom(await apiClient.joinRoom(room.id));
+              else onRoom(await apiClient.enterRoom(room.id));
             })}>
               <div className="flex gap-2">
                 <input name="name" aria-label="Название комнаты" placeholder="Название комнаты"
@@ -108,7 +108,7 @@ export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomConnection) => vo
               <h2 className="font-semibold">Приглашения</h2>
               {invitations.map(invite => <div key={invite.id} className="flex flex-wrap items-center gap-3 rounded-lg bg-[#192334] p-3">
                 <span className="min-w-0 flex-1 break-words"><strong>{invite.name}</strong><br/><small>От <span style={{color: invite.inviter_color ?? undefined}}>{invite.inviter}</span></small></span>
-                <button type="button" disabled={busy} onClick={() => void run(async () => onRoom(await apiClient.joinRoom(invite.id)))}>Войти</button>
+                <button type="button" disabled={busy} onClick={() => void run(async () => onRoom(await apiClient.enterRoom(invite.id)))}>Войти</button>
                 <button type="button" disabled={busy} onClick={() => void run(async () => {
                   await apiClient.dismissInvitation(invite.id);
                   setInvitations(current => current.filter(item => item.id !== invite.id));
@@ -119,7 +119,7 @@ export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomConnection) => vo
               <h2 className="font-semibold">Постоянные каналы</h2>
               {!channels.length && <p className="text-sm text-[#A0A4A8]">Каналов пока нет.</p>}
               {channels.map(channel => <button key={channel.id} type="button" disabled={busy}
-                onClick={() => void run(async () => onRoom(await apiClient.joinRoom(channel.id)))}
+                onClick={() => void run(async () => onRoom(await apiClient.enterRoom(channel.id)))}
                 className="block w-full rounded-lg bg-[#1A1D23] px-4 py-2 text-left">{channel.name}</button>)}
             </section>
           </> : <section aria-label="Друзья" className="space-y-3">

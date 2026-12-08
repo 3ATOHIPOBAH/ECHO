@@ -1,4 +1,4 @@
-use axum::{extract::{State, Json, Path}, http::StatusCode};
+use axum::{extract::{State, Json, Path, Query}, http::StatusCode};
 use serde_json::json;
 use std::sync::Arc;
 use crate::state::AppState;
@@ -120,10 +120,17 @@ pub async fn delete_room(
     })))
 }
 
+#[derive(serde::Deserialize)]
+pub struct JoinOptions {
+    #[serde(default)]
+    chat_only: bool,
+}
+
 pub async fn join_by_code(
     State(state): State<Arc<AppState>>,
     auth_user: AuthUser,
     Path(code): Path<String>,
+    Query(options): Query<JoinOptions>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let code = code.trim().to_ascii_uppercase();
     if !code.is_ascii() || !crate::utils::room_code::validate_room_code(&code) {
@@ -132,26 +139,32 @@ pub async fn join_by_code(
     let room = crate::repository::room_repo::get_by_code(&state.db, &code)
         .await?
         .ok_or(AppError::RoomNotFound)?;
-    join_allowed(State(state), auth_user, Path(room.id)).await
+    join_allowed(&state, &auth_user, &room.id, options.chat_only).await
 }
 
 pub async fn join_room(
     State(state): State<Arc<AppState>>,
     auth_user: AuthUser,
     Path(room_id): Path<String>,
+    Query(options): Query<JoinOptions>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_visibility(&state, &auth_user, &room_id).await?;
-    join_allowed(State(state), auth_user, Path(room_id)).await
+    join_allowed(&state, &auth_user, &room_id, options.chat_only).await
 }
 
 async fn join_allowed(
-    State(state): State<Arc<AppState>>,
-    auth_user: AuthUser,
-    Path(room_id): Path<String>,
+    state: &AppState,
+    auth_user: &AuthUser,
+    room_id: &str,
+    chat_only: bool,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let livekit = livekit_access(&room_id, &auth_user.id)?;
-    let room = room_service::join_room(&state.db, &room_id, &auth_user.id).await?;
-    let participant_count = crate::repository::room_repo::get_participant_count(&state.db, &room_id).await?;
+    let livekit = if chat_only {
+        None
+    } else {
+        Some(livekit_access(room_id, &auth_user.id)?)
+    };
+    let room = room_service::join_room(&state.db, room_id, &auth_user.id).await?;
+    let participant_count = crate::repository::room_repo::get_participant_count(&state.db, room_id).await?;
 
     // Аудит лог
     audit_repo::create(

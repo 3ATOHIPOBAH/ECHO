@@ -4,7 +4,7 @@ import { RoomScreen } from './components/room/RoomScreen';
 import { SettingsScreen } from './components/settings/SettingsScreen';
 import { AccountSettings } from './components/settings/AccountSettings';
 import { DeviceTest } from './components/settings/DeviceTest';
-import { apiClient, ApiError, type RoomConnection } from './services/api';
+import { apiClient, ApiError, type RoomConnection, type RoomEntry } from './services/api';
 import { FullscreenButton } from './components/FullscreenButton';
 import { RoomChat } from './components/room/RoomChat';
 import { ChannelSettings } from './components/room/ChannelSettings';
@@ -20,10 +20,11 @@ type RoomView = typeof roomViews[number]['id'];
 
 export function App() {
   const compact = useCompactLayout();
-  const [roomView, setRoomView] = useState<RoomView>('call');
-  const [callActive, setCallActive] = useState(true);
+  const [roomView, setRoomView] = useState<RoomView>('chat');
+  const [joiningCall, setJoiningCall] = useState(false);
+  const [callError, setCallError] = useState('');
   const layoutClass = compact ? ' echo-compact' : '';
-  const [connection, setConnection] = useState<RoomConnection | null>(null);
+  const [connection, setConnection] = useState<(RoomEntry & {livekit?: RoomConnection['livekit']}) | null>(null);
   const [settings, setSettings] = useState(false);
   const [testDevices, setTestDevices] = useState(false);
 
@@ -59,8 +60,21 @@ export function App() {
     setConnection(null);
     setChannelSettings(false);
     setAccountId('');
-    setRoomView('call');
-    setCallActive(true);
+    setRoomView('chat');
+    setCallError('');
+  }
+
+  async function joinCall() {
+    if (!roomId || joiningCall) return;
+    setJoiningCall(true);
+    setCallError('');
+    try {
+      const joined = await apiClient.joinRoom(roomId);
+      setConnection(current => current?.room.id === roomId ? joined : current);
+      setRoomView('call');
+    } catch (reason) {
+      setCallError(reason instanceof Error ? reason.message : 'Не удалось подключиться к звонку');
+    } finally { setJoiningCall(false); }
   }
 
   if (connection) {
@@ -82,18 +96,25 @@ export function App() {
               {compact ? 'Настроить' : 'Настройки канала'}
             </button>}
         </header>
+        {compact && roomView === 'chat' && !livekit &&
+          <div className="shrink-0 border-b border-[#2B3344] bg-[#192334] px-4 py-2">
+            <button type="button" disabled={joiningCall} onClick={() => void joinCall()}
+              className="w-full rounded-lg bg-[#7056C8] px-4 py-2 disabled:opacity-50">
+              {joiningCall ? 'Подключение…' : 'Присоединиться к звонку'}
+            </button>
+          </div>}
+        {callError && <p role="alert" className="shrink-0 px-4 py-2 text-sm text-red-300">{callError}</p>}
         <div className="relative min-h-0 flex-1">
           <div hidden={compact && roomView === 'chat'}
             className={!compact && chatVisible ? 'h-full pr-[clamp(18rem,31vw,30rem)]' : 'h-full'}>
-            <RoomScreen roomId={room.id} roomName={room.name} token={livekit.token}
-              roomUrl={livekit.url} compact={compact} showPeople={roomView === 'people'} callActive={callActive}
-              onPauseCall={() => {setCallActive(false); setRoomView('chat'); setChatVisible(true);}}
-              onResumeCall={async () => {
-                const joined = await apiClient.joinRoom(room.id);
-                setConnection(current => current?.room.id === room.id ? joined : current);
-                setCallActive(true);
-                setRoomView('call');
-              }} onLeave={leave} />
+            <RoomScreen roomId={room.id} roomName={room.name} call={livekit}
+              compact={compact} showPeople={roomView === 'people'} joiningCall={joiningCall}
+              onPauseCall={() => {
+                setConnection(current => current ? {room: current.room} : current);
+                setRoomView('chat');
+                setChatVisible(true);
+              }}
+              onJoinCall={() => void joinCall()} onLeave={leave} />
           </div>
           <div hidden={compact ? roomView !== 'chat' : !chatVisible}
             className={compact ? 'h-full' : 'absolute inset-y-0 right-0 w-[clamp(18rem,31vw,30rem)]'}>
@@ -133,7 +154,7 @@ export function App() {
           {settings ? <div className="mx-auto max-w-5xl">
             <AccountSettings /><SettingsScreen />
             <button type="button" className="m-4 rounded-lg bg-[#283247] px-3 py-2" onClick={() => setTestDevices(true)}>Проверка устройств</button>
-          </div> : <WelcomeScreen onRoom={room => {setNotice(''); setChatVisible(true); setRoomView('call'); setCallActive(true); setConnection(room);}} />}
+          </div> : <WelcomeScreen onRoom={room => {setNotice(''); setCallError(''); setChatVisible(true); setRoomView('chat'); setConnection({room: room.room});}} />}
         </div>
       </div>
       {testDevices && <DeviceTest onClose={() => setTestDevices(false)} />}

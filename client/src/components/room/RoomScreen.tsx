@@ -1,24 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import { LiveKitService, LiveKitConfig, LiveKitEvents } from '../../services/livekit';
-import { apiClient, type PublicProfile } from '../../services/api';
+import { apiClient, type PublicProfile, type RoomConnection } from '../../services/api';
 import { Room, Track, TrackEvent } from 'livekit-client';
 import { DeviceTest } from '../settings/DeviceTest';
 
 interface RoomScreenProps {
   roomId: string;
   roomName: string;
-  token: string;
-  roomUrl: string;
+  call?: RoomConnection['livekit'];
   compact: boolean;
   showPeople: boolean;
-  callActive: boolean;
+  joiningCall: boolean;
   onPauseCall: () => void;
-  onResumeCall: () => Promise<void>;
+  onJoinCall: () => void;
   onLeave: () => void;
 }
 
 export function RoomScreen({
-  roomId, roomName, token, roomUrl, compact, showPeople, callActive, onPauseCall, onResumeCall, onLeave,
+  roomId, roomName, call, compact, showPeople, joiningCall, onPauseCall, onJoinCall, onLeave,
 }: RoomScreenProps) {
   const [profiles, setProfiles] = useState<Record<string, PublicProfile>>({});
   const [self, setSelf] = useState<PublicProfile | null>(null);
@@ -104,8 +103,11 @@ export function RoomScreen({
   const serviceRef = useRef<LiveKitService | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<'connected' | 'connecting' | 'disconnected'>('connecting');
 
+  const token = call?.token;
+  const roomUrl = call?.url;
+
   useEffect(() => {
-    if (!callActive) return;
+    if (!token || !roomUrl) return;
     let mounted = true;
     setConnectionStatus('connecting');
     const service = new LiveKitService();
@@ -188,7 +190,7 @@ export function RoomScreen({
       remoteElements.current.clear();
       void service.disconnect();
     };
-  }, [roomId, token, roomUrl, callActive]);
+  }, [roomId, token, roomUrl]);
 
   useEffect(() => {
     const element = cameraVideo.current;
@@ -276,7 +278,6 @@ export function RoomScreen({
   }
 
   const leaveDialog = useRef<HTMLDialogElement>(null);
-  const [rejoining, setRejoining] = useState(false);
 
   function pauseCall() {
     leaveDialog.current?.close();
@@ -287,13 +288,6 @@ export function RoomScreen({
     setCamera(false);
     clearShare();
     onPauseCall();
-  }
-
-  async function resumeCall() {
-    if (rejoining) return;
-    setRejoining(true);
-    try { await mediaAction(onResumeCall); }
-    finally { setRejoining(false); }
   }
 
   const handleLeave = async () => {
@@ -333,14 +327,15 @@ export function RoomScreen({
   </div>;
   const testDeviceButton = <button type="button" onClick={() => setTestDevices(true)}>Проверка устройств</button>;
 
-  if (!callActive) {
+  if (!call) {
     return <section className="flex h-full flex-col items-center justify-center gap-4 overflow-auto p-4 text-center">
-      <h2 className="text-xl font-semibold">Ты вышел из звонка</h2>
-      <p className="text-sm text-[#A6B0C4]">Чат комнаты остаётся доступен.</p>
-      <button type="button" disabled={rejoining} onClick={() => void resumeCall()}
-        className="rounded-lg bg-[#7056C8] px-4 py-2">{rejoining ? 'Подключение…' : 'Вернуться в звонок'}</button>
-      <button type="button" onClick={() => void handleLeave()} className="px-3 py-2 text-sm text-[#C8BFED]">Выйти из комнаты</button>
-      {mediaError && <p role="alert" className="text-red-300">{mediaError}</p>}
+      <h2 className="text-xl font-semibold">Голосовой звонок</h2>
+      <button type="button" disabled={joiningCall} onClick={onJoinCall}
+        className="rounded-lg bg-[#7056C8] px-4 py-2 disabled:opacity-50">
+        {joiningCall ? 'Подключение…' : 'Присоединиться к звонку'}
+      </button>
+      <button type="button" disabled={joiningCall} onClick={() => void handleLeave()}
+        className="px-3 py-2 text-sm text-[#C8BFED]">Выйти из комнаты</button>
     </section>;
   }
 
