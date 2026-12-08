@@ -16,5 +16,5 @@ pub fn generate_room_code() -> Result<String, AppError> {
 }
 
 pub fn validate_room_code(code: &str) -> bool {
-    code.len() == 6 && code.chars().all(|c| CHARSET.contains(&(c as u8)))
+    code.len() == 6 && code.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
 }

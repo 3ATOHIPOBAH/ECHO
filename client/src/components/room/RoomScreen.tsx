@@ -19,6 +19,7 @@ interface RoomScreenProps {
 export function RoomScreen({
   roomId, roomName, call, compact, showPeople, joiningCall, onPauseCall, onJoinCall, onLeave,
 }: RoomScreenProps) {
+  const [voice, setVoice] = useState<string[] | null>(null);
   const [profiles, setProfiles] = useState<Record<string, PublicProfile>>({});
   const [self, setSelf] = useState<PublicProfile | null>(null);
   const [speakers, setSpeakers] = useState<string[]>([]);
@@ -26,8 +27,10 @@ export function RoomScreen({
   useEffect(() => {
     let active = true;
     void apiClient.accountProfile().then(({user}) => { if (active) setSelf(user); }).catch(() => undefined);
-    const refresh = () => apiClient.roomProfiles(roomId).then(({participants}) => {
-      if (active) setProfiles(Object.fromEntries(participants.map(profile => [profile.id, profile])));
+    const refresh = () => apiClient.roomProfiles(roomId).then(({participants, voice}) => {
+      if (!active) return;
+      setProfiles(Object.fromEntries(participants.map(profile => [profile.id, profile])));
+      setVoice(voice ?? null);
     }).catch(() => undefined);
     void refresh();
     const timer = window.setInterval(() => void refresh(), 3000);
@@ -327,8 +330,7 @@ export function RoomScreen({
   </div>;
   const testDeviceButton = <button type="button" onClick={() => setTestDevices(true)}>Проверка устройств</button>;
 
-  if (!call) {
-    return <section className="flex h-full flex-col items-center justify-center gap-4 overflow-auto p-4 text-center">
+  const idleCall = <section className="flex h-full flex-col items-center justify-center gap-4 overflow-auto p-4 text-center">
       <h2 className="text-xl font-semibold">Голосовой звонок</h2>
       <button type="button" disabled={joiningCall} onClick={onJoinCall}
         className="rounded-lg bg-[#7056C8] px-4 py-2 disabled:opacity-50">
@@ -337,14 +339,24 @@ export function RoomScreen({
       <button type="button" disabled={joiningCall} onClick={() => void handleLeave()}
         className="px-3 py-2 text-sm text-[#C8BFED]">Выйти из комнаты</button>
     </section>;
+
+
+  const inVoice = new Set(voice ?? []);
+  if (call && connectionStatus === 'connected') {
+    if (self) inVoice.add(self.id);
+    participants.forEach(participant => inVoice.add(participant.id));
   }
+  const members: PublicProfile[] = Object.values(profiles);
+  if (self && !profiles[self.id]) members.push(self);
+  members.sort((a, b) => Number(inVoice.has(b.id)) - Number(inVoice.has(a.id)) ||
+    a.username.localeCompare(b.username, 'ru'));
 
   return (
     <div className={'flex h-full overflow-hidden' + (compact ? ' flex-col' : '')}>
       <div className={compact
         ? (showPeople ? 'flex min-h-0 flex-1 flex-col bg-[#151B26]' : 'hidden')
         : 'flex w-48 shrink-0 flex-col border-r border-[#2E333B] bg-[#151B26] xl:w-64'}>
-        {!compact && <div className="p-4 flex items-center justify-between">
+        {!compact && call && <div className="p-4 flex items-center justify-between">
           <button
             onClick={() => leaveDialog.current?.showModal()}
             aria-label="Выйти из звонка"
@@ -360,54 +372,39 @@ export function RoomScreen({
           <div className="w-8" />
         </div>}
         <div className="flex-1 p-4 overflow-y-auto">
-          <div className="flex items-center gap-2 mb-4">
-            <span className={`w-2 h-2 rounded-full ${connectionStatus === 'connected' ? 'bg-[#00D084]' : 'bg-[#FFAB00]'}`} />
-            <span className="text-xs font-medium text-[#A0A4A8]">
-              {connectionStatus === 'connected' ? 'Подключено' : connectionStatus === 'connecting' ? 'Подключение...' : 'Нет соединения'}
-            </span>
-          </div>
-          <h3 className="text-sm font-semibold text-[#6C7078] mb-3 uppercase tracking-wider">Участники</h3>
-          <div className="space-y-2">
-            {self && <div className="flex items-center gap-3 rounded-lg bg-[#2E333B] p-3">
-              {avatar(profiles[self.id] ?? self, self.username, mic && speakers.includes(self.id))}
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium">
-                  <span style={{color: (profiles[self.id] ?? self).nickname_color ?? undefined}}>
-                    {(profiles[self.id] ?? self).username}
-                  </span> · Вы
-                </p>
-                <p className="text-xs text-[#A0A4A8]">{mic ? speakers.includes(self.id) ? 'Говорите' : 'Микрофон включён' : 'Микрофон выключен'}</p>
-              </div>
-            </div>}
-            {participants.map((p) => (
-              <div key={p.id} className="flex items-center gap-3 p-3 rounded-lg bg-[#2E333B] border border-transparent hover:bg-[#3E4450] transition-colors">
-                {avatar(profiles[p.id], profiles[p.id]?.username ?? p.name, p.isSpeaking)}
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate" style={{color: profiles[p.id]?.nickname_color ?? undefined}}>
-                    {profiles[p.id]?.username ?? p.name}
+          <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-[#A6B0C4]">Участники</h3>
+          <ul className="space-y-2" aria-label="Участники канала">
+            {members.map(profile => {
+              const remote = call ? participants.find(participant => participant.id === profile.id) : undefined;
+              const speaking = speakers.includes(profile.id);
+              const active = inVoice.has(profile.id);
+              return <li key={profile.id} className="flex items-start gap-3 rounded-lg bg-[#2E333B] p-3">
+                {avatar(profile, profile.username, speaking)}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium" style={{color: profile.nickname_color ?? undefined}}>
+                    {profile.username}{self?.id === profile.id ? ' · Вы' : ''}
                   </p>
-                  <input aria-label={`Громкость: ${p.name}`} type="range" min="0" max="100"
-                    value={levels[p.id]?.volume ?? 100} onChange={(event) => updatePlayback(p.id, {volume: Number(event.target.value)})} />
-                  <label className="block text-xs">
-                    <input type="checkbox" checked={levels[p.id]?.video ?? true}
-                      onChange={(event) => updatePlayback(p.id, {video: event.target.checked})} /> Видео
-                  </label>
-                  <p className="text-xs text-[#6C7078]">
-                    {p.isMuted ? 'Микрофон выкл' : p.isSpeaking ? 'Говорит' : 'Подключён'}
-                  </p>
+                  {active && <p className="text-xs text-green-300">Онлайн · В звонке</p>}
+                  {remote && <>
+                    <input aria-label={`Громкость: ${profile.username}`} type="range" min="0" max="100"
+                      className="w-full" value={levels[profile.id]?.volume ?? 100}
+                      onChange={event => updatePlayback(profile.id, {volume: Number(event.target.value)})} />
+                    <label className="block text-xs">
+                      <input type="checkbox" checked={levels[profile.id]?.video ?? true}
+                        onChange={event => updatePlayback(profile.id, {video: event.target.checked})} /> Видео
+                    </label>
+                    <p className="text-xs text-[#A6B0C4]">{speaking ? 'Говорит' : remote.isMuted ? 'Микрофон выкл' : 'Микрофон включён'}</p>
+                  </>}
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className={`w-2 h-2 rounded-full ${p.isMuted ? 'bg-[#6C7078]' : 'bg-[#00D084]'}`} />
-                  <button type="button" aria-label={`Звук участника ${p.name}`} aria-pressed={levels[p.id]?.muted ?? false}
-                    onClick={() => updatePlayback(p.id, {muted: !levels[p.id]?.muted})}
-                    title="Выключить звук у себя">🔇</button>
-
-                </div>
-              </div>
-            ))}
-          </div>
+                {remote && <button type="button" aria-label={`Звук участника ${profile.username}`}
+                  aria-pressed={levels[profile.id]?.muted ?? false}
+                  onClick={() => updatePlayback(profile.id, {muted: !levels[profile.id]?.muted})}
+                  title="Выключить звук у себя">🔇</button>}
+              </li>;
+            })}
+          </ul>
         </div>
-        {!compact && <div className="p-4 border-t border-[#2E333B]">
+        {!compact && call && <div className="p-4 border-t border-[#2E333B]">
           <button
             onClick={() => leaveDialog.current?.showModal()}
             className="w-full py-3 rounded-lg bg-[#FF4757] text-white font-medium hover:bg-[#FF6B81] transition-colors flex items-center justify-center gap-2"
@@ -419,6 +416,7 @@ export function RoomScreen({
           </button>
         </div>}
       </div>
+      {!call ? <div className={compact && showPeople ? 'hidden' : 'min-h-0 flex-1'}>{idleCall}</div> :
       <div className={'flex min-w-0 flex-col bg-[#101622] ' + (compact && showPeople ? 'shrink-0' : 'min-h-0 flex-1')}>
         <div className={compact && showPeople ? 'hidden' : 'min-h-0 flex-1 overflow-y-auto p-4'}>
           <div className="mx-auto w-full max-w-4xl text-center">
@@ -496,7 +494,7 @@ export function RoomScreen({
           {testDevices && <DeviceTest cameraId={selectedDevices.videoinput} microphoneId={selectedDevices.audioinput} onClose={() => setTestDevices(false)} />}
           {mediaError && <p role="alert" className="text-red-300">{mediaError}</p>}
         </div>
-      </div>
+      </div>}
       <dialog ref={leaveDialog} aria-labelledby="echo-leave-title"
         className="w-[calc(100%-2rem)] max-w-sm rounded-xl border border-[#354157] bg-[#192334] p-5 text-white backdrop:bg-black/70">
         <h2 id="echo-leave-title" className="font-semibold">Выйти из звонка?</h2>

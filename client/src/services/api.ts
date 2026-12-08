@@ -169,7 +169,7 @@ class ApiClient {
     })).json();
   }
 
-  async roomProfiles(roomId: string): Promise<{ participants: PublicProfile[] }> {
+  async roomProfiles(roomId: string): Promise<{ participants: PublicProfile[]; voice?: string[] | null }> {
     return (await this.request(`/api/v1/rooms/${encodeURIComponent(roomId)}/profiles`)).json();
   }
 

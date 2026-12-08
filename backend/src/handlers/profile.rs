@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use axum::{extract::{Path, State}, Json};
 use serde::{Deserialize, Serialize};
 use crate::{error::AppError, middleware::AuthUser, repository::participant_repo, state::AppState};
@@ -78,7 +78,57 @@ pub async fn participants(
         "SELECT u.id, u.username, u.avatar, u.nickname_color FROM participants p
          JOIN users u ON u.id = p.user_id
          JOIN rooms r ON r.id = p.room_id
-         WHERE p.room_id = ? AND p.left_at IS NULL AND r.is_active = 1",
-    ).bind(room_id).fetch_all(&state.db).await?;
-    Ok(Json(serde_json::json!({ "participants": users })))
+         WHERE p.room_id = ? AND p.is_banned = 0 AND u.is_active = 1 AND r.is_active = 1
+           AND (r.is_permanent = 1 OR p.left_at IS NULL)
+         ORDER BY u.username COLLATE NOCASE, u.id",
+    ).bind(&room_id).fetch_all(&state.db).await?;
+    let voice = voice_members(&room_id).await;
+    Ok(Json(serde_json::json!({ "participants": users, "voice": voice })))
+}
+#[derive(Deserialize)]
+struct VoiceMembers {
+    #[serde(default)]
+    participants: Vec<VoiceMember>,
+}
+
+#[derive(Deserialize)]
+struct VoiceMember {
+    identity: String,
+    state: String,
+}
+
+async fn voice_members(room_id: &str) -> Option<Vec<String>> {
+    static HTTP: OnceLock<reqwest::Client> = OnceLock::new();
+    let url = std::env::var("ECHO_LIVEKIT_PUBLIC_URL")
+        .or_else(|_| std::env::var("LIVEKIT_URL")).ok()?;
+    let base = if let Some(host) = url.strip_prefix("wss://") {
+        format!("https://{host}")
+    } else {
+        format!("http://{}", url.strip_prefix("ws://")?)
+    };
+    let key = std::env::var("LIVEKIT_API_KEY").ok()?;
+    let secret = std::env::var("LIVEKIT_API_SECRET").ok()?;
+    let now = chrono::Utc::now().timestamp();
+    let claims = serde_json::json!({
+        "iss": key, "nbf": now, "exp": now + 30,
+        "video": { "room": room_id, "roomAdmin": true }
+    });
+    let token = jsonwebtoken::encode(
+        &jsonwebtoken::Header::default(), &claims,
+        &jsonwebtoken::EncodingKey::from_secret(secret.as_bytes()),
+    ).ok()?;
+    let response = HTTP.get_or_init(reqwest::Client::new)
+        .post(format!("{}/twirp/livekit.RoomService/ListParticipants", base.trim_end_matches('/')))
+        .timeout(std::time::Duration::from_secs(2))
+        .bearer_auth(token)
+        .json(&serde_json::json!({ "room": room_id }))
+        .send().await.ok()?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Some(Vec::new());
+    }
+    let members = response.error_for_status().ok()?.json::<VoiceMembers>().await.ok()?;
+    Some(members.participants.into_iter()
+        .filter(|member| member.state == "ACTIVE")
+        .map(|member| member.identity)
+        .collect())
 }
