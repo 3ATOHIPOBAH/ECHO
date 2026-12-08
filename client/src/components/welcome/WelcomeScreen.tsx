@@ -6,6 +6,7 @@ const button = 'rounded-lg bg-[#6C5CE7] px-4 py-3 font-semibold disabled:opacity
 
 export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomConnection) => void }) {
   const [server, setServer] = useState(serverAddress);
+  const [serverReachable, setServerReachable] = useState(false);
   const [signedIn, setSignedIn] = useState(apiClient.isSignedIn());
   const [registering, setRegistering] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -45,8 +46,15 @@ export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomConnection) => vo
     setError('');
     try { await action(); }
     catch (reason) {
-      setError(reason instanceof TypeError ? 'Сервер ECHO недоступен' :
-        reason instanceof Error ? reason.message : 'Запрос не выполнен');
+      const timedOut = reason instanceof DOMException && reason.name === 'TimeoutError';
+      if (timedOut || reason instanceof TypeError) {
+        const hint = serverAddress().startsWith('http://26.')
+          ? ' Проверьте подключение к сети Radmin VPN и адрес сервера.'
+          : ' Проверьте адрес сервера и подключение к интернету.';
+        setError((timedOut ? 'Сервер ECHO не ответил за 10 секунд.' : 'Сервер ECHO недоступен.') + hint);
+      } else {
+        setError(reason instanceof Error ? reason.message : 'Запрос не выполнен');
+      }
     } finally { setBusy(false); }
   }
 
@@ -145,13 +153,20 @@ export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomConnection) => vo
         </> : <>
           {!usesHostedServer && <details className="rounded-lg bg-[#1A1D23] p-3">
             <summary className="cursor-pointer">Сервер ECHO</summary>
-            <form className="mt-2 flex gap-2" onSubmit={event => submit(event, async () => {
+            <form className="mt-2 flex flex-wrap gap-2" onSubmit={event => submit(event, async () => {
+              setServerReachable(false);
               saveServerAddress(server);
               setServer(serverAddress());
+              await apiClient.checkServer();
+              setServerReachable(true);
             })}>
-              <input aria-label="Адрес сервера ECHO" value={server} onChange={event => setServer(event.target.value)} className={field} />
-              <button className={button} disabled={busy}>Сохранить</button>
+              <input aria-label="Адрес сервера ECHO" value={server} onChange={event => {
+                setServerReachable(false);
+                setServer(event.target.value);
+              }} className={field} />
+              <button className={button} disabled={busy}>Сохранить и проверить</button>
             </form>
+            {serverReachable && <p role="status" className="mt-2 text-sm text-green-300">Сервер ECHO отвечает.</p>}
           </details>}
           <form className="space-y-3" onSubmit={event => submit(event, async fields => {
             const email = String(fields.get('email')).trim();
@@ -171,7 +186,7 @@ export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomConnection) => vo
                 {showPassword ? 'Скрыть' : 'Показать'}
               </button>
             </div>
-            <button className={button} disabled={busy}>{registering ? 'Зарегистрироваться' : 'Войти в ECHO'}</button>
+            <button className={button} disabled={busy}>{busy ? 'Подождите…' : registering ? 'Зарегистрироваться' : 'Войти в ECHO'}</button>
           </form>
           <button type="button" disabled={busy} onClick={() => {setRegistering(!registering); setShowPassword(false); setError('');}}>
             {registering ? 'У меня есть аккаунт' : 'Создать аккаунт'}

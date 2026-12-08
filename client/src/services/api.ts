@@ -45,6 +45,7 @@ export interface RoomConnection {
 export const usesHostedServer = import.meta.env.MODE === 'pages';
 const defaultApi = import.meta.env.VITE_API_URL?.trim().replace(/\/$/, '') || 'http://localhost:3000';
 const serverKey = 'echo.server';
+const signInTimeoutMs = 10_000;
 
 export function serverAddress() {
   return usesHostedServer ? defaultApi : localStorage.getItem(serverKey) || defaultApi;
@@ -100,15 +101,23 @@ class ApiClient {
     if (response.status === 401) this.clearToken();
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new ApiError(response.status, errorData.error || `HTTP ${response.status}`);
+      const message = errorData.code === 'InvalidCredentials'
+        ? 'Проверьте почту и пароль. Если аккаунта на этом сервере ещё нет, сначала создайте его.'
+        : errorData.error || `HTTP ${response.status}`;
+      throw new ApiError(response.status, message);
     }
 
     return response;
   }
 
+  async checkServer() {
+    await this.request('/health', {signal: AbortSignal.timeout(signInTimeoutMs)});
+  }
+
   async register(email: string, username: string, password: string) {
     const response = await this.request('/api/v1/auth/register', {
       method: 'POST',
+      signal: AbortSignal.timeout(signInTimeoutMs),
       body: JSON.stringify({ email, username, password }),
     });
     return response.json();
@@ -117,6 +126,7 @@ class ApiClient {
   async login(email: string, password: string) {
     const response = await this.request('/api/v1/auth/login', {
       method: 'POST',
+      signal: AbortSignal.timeout(signInTimeoutMs),
       body: JSON.stringify({ email, password }),
     });
     const data = await response.json();

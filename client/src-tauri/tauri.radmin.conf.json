@@ -1,5 +1,5 @@
 {
-  "version": "1.0.1",
+  "version": "1.0.2",
   "build": {
     "beforeBuildCommand": "npm run build -- --mode radmin"
   },
@@ -9,5 +9,26 @@
         "installerHooks": "./windows/radmin-hooks.nsh"
       }
     }
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "ECHO",
+        "width": 1200,
+        "height": 800,
+        "resizable": true,
+        "fullscreen": false,
+        "decorations": true,
+        "transparent": false,
+        "alwaysOnTop": false,
+        "minimizable": true,
+        "maximizable": true,
+        "closable": true,
+        "skipTaskbar": false,
+        "focus": true,
+        "center": true,
+        "additionalBrowserArgs": "--no-proxy-server"
+      }
+    ]
   }
 }
