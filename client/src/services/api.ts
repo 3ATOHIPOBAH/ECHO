@@ -44,7 +44,7 @@ export interface RoomConnection {
 
 export const usesHostedServer = import.meta.env.MODE === 'pages';
 const defaultApi = import.meta.env.VITE_API_URL?.trim().replace(/\/$/, '') || 'http://localhost:3000';
-const serverKey = 'echo.server';
+const serverKey = import.meta.env.MODE === 'public' ? 'echo.publicServer' : 'echo.server';
 const signInTimeoutMs = 10_000;
 
 export function serverAddress() {
