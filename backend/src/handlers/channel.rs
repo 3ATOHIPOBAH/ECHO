@@ -96,8 +96,11 @@ pub async fn send(
     }
     let prompt = ai_prompt(body);
     let price_requested = input.attachment.is_none() && crate::services::price_quote::requested(prompt);
+    let canned = input.attachment.is_none().then(|| configured_reply(prompt)).flatten();
     let ai_reply = if price_requested {
         Some(crate::services::price_quote::reply().await)
+    } else if canned.is_some() {
+        canned.cloned()
     } else if let Some(prompt) = prompt {
         if prompt.is_empty() || input.attachment.is_some() {
             return Err(AppError::Validation("Напиши /ai и вопрос без вложения".into()));
@@ -179,6 +182,16 @@ pub async fn send(
     }
     transaction.commit().await?;
     Ok(StatusCode::CREATED)
+}
+
+fn configured_reply(prompt: Option<&str>) -> Option<&'static String> {
+    use std::{collections::HashMap, sync::OnceLock};
+    static REPLIES: OnceLock<HashMap<String, String>> = OnceLock::new();
+    let key = prompt?.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    REPLIES.get_or_init(|| {
+        std::env::var("ECHO_AI_FIXED_REPLIES").ok().and_then(|value| serde_json::from_str(&value).ok())
+            .unwrap_or_default()
+    }).get(&key)
 }
 
 fn ai_prompt(body: &str) -> Option<&str> {
