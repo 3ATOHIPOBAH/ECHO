@@ -6,6 +6,8 @@ export interface PublicProfile {
   tag_text?: string | null;
   tag_color?: string | null;
   discovery_badge?: string | null;
+  annual_badge?: string | null;
+  annual_badge_color?: string | null;
 }
 
 export interface RoomInfo {
@@ -27,6 +29,8 @@ export interface RoomMessage {
   tag_text?: string | null;
   tag_color?: string | null;
   discovery_badge?: string | null;
+  annual_badge?: string | null;
+  annual_badge_color?: string | null;
   body: string;
   created_at: string;
   attachment_name: string | null;
@@ -53,6 +57,8 @@ export interface Friend {
   tag_text?: string | null;
   tag_color?: string | null;
   discovery_badge?: string | null;
+  annual_badge?: string | null;
+  annual_badge_color?: string | null;
   status: 'friend' | 'incoming' | 'outgoing';
 }
 

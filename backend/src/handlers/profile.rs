@@ -12,6 +12,8 @@ pub struct Profile {
     tag_text: Option<String>,
     tag_color: Option<String>,
     discovery_badge: Option<String>,
+    annual_badge: Option<String>,
+    annual_badge_color: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -30,7 +32,9 @@ pub struct Me {
 }
 
 pub async fn me(State(state): State<Arc<AppState>>, user: AuthUser) -> Result<Json<Me>, AppError> {
-    let profile = sqlx::query_as::<_, Profile>("SELECT id, username, avatar, nickname_color, tag_text, tag_color, (SELECT label FROM discovery_badges WHERE user_id = users.id) AS discovery_badge FROM users WHERE id = ?")
+    let profile = sqlx::query_as::<_, Profile>("SELECT id, username, avatar, nickname_color, tag_text, tag_color, (SELECT label FROM discovery_badges WHERE user_id = users.id) AS discovery_badge,
+        (SELECT label FROM annual_badges WHERE user_id = users.id) AS annual_badge,
+        (SELECT color FROM annual_badge_palette WHERE slot = 1) AS annual_badge_color FROM users WHERE id = ?")
         .bind(&user.id).fetch_one(&state.db).await?;
     Ok(Json(Me { user: profile, email: user.email }))
 }
@@ -81,7 +85,9 @@ pub async fn update(
              tag_color = CASE WHEN ?4 IS NULL THEN tag_color WHEN ?4 = '' THEN NULL ELSE coalesce(?5, tag_color, '#B9A6FF') END
          WHERE id = ?6
          RETURNING id, username, avatar, nickname_color, tag_text, tag_color,
-             (SELECT label FROM discovery_badges WHERE user_id = users.id) AS discovery_badge",
+             (SELECT label FROM discovery_badges WHERE user_id = users.id) AS discovery_badge,
+        (SELECT label FROM annual_badges WHERE user_id = users.id) AS annual_badge,
+        (SELECT color FROM annual_badge_palette WHERE slot = 1) AS annual_badge_color",
     ).bind(name).bind(&input.avatar).bind(color).bind(tag).bind(tag_color)
         .bind(&user.id).fetch_one(&state.db).await;
     let profile = match result {
@@ -101,7 +107,9 @@ pub async fn participants(
     }
     let users = sqlx::query_as::<_, Profile>(
         "SELECT u.id, u.username, u.avatar, u.nickname_color, u.tag_text, u.tag_color,
-                (SELECT label FROM discovery_badges WHERE user_id = u.id) AS discovery_badge FROM participants p
+                (SELECT label FROM discovery_badges WHERE user_id = u.id) AS discovery_badge,
+                (SELECT label FROM annual_badges WHERE user_id = u.id) AS annual_badge,
+                (SELECT color FROM annual_badge_palette WHERE slot = 1) AS annual_badge_color FROM participants p
          JOIN users u ON u.id = p.user_id
          JOIN rooms r ON r.id = p.room_id
          WHERE p.room_id = ? AND p.is_banned = 0 AND u.is_active = 1 AND r.is_active = 1

@@ -228,7 +228,7 @@ export function RoomChat({id, channel, visible, accountId, jump}: {
               (mine ? 'ml-auto bg-[#30274A] ' : 'mr-auto bg-[#1D2535] ') +
               (reply?.id === message.id || highlighted === message.id ? 'ring-2 ring-[#B9A6FF]' : '')}>
             <div className="flex flex-wrap items-baseline gap-x-2">
-              <DiscoveryBadge text={message.discovery_badge} />
+              <DiscoveryBadge text={message.discovery_badge} /> <ProfileTag text={message.annual_badge} color={message.annual_badge_color} />
               <strong className="break-all text-xs text-[#DBD2FF]" style={{color: message.nickname_color ?? undefined}}>
                 {message.username}
               </strong>

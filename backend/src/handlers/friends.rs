@@ -11,6 +11,8 @@ pub struct Friend {
     tag_text: Option<String>,
     tag_color: Option<String>,
     discovery_badge: Option<String>,
+    annual_badge: Option<String>,
+    annual_badge_color: Option<String>,
     status: String,
 }
 
@@ -23,6 +25,8 @@ pub async fn list(State(state): State<Arc<AppState>>, user: AuthUser) -> Result<
     let rows = sqlx::query_as::<_, Friend>(
         "SELECT u.id, u.username, u.nickname_color, u.tag_text, u.tag_color,
             (SELECT label FROM discovery_badges WHERE user_id = u.id) AS discovery_badge,
+            (SELECT label FROM annual_badges WHERE user_id = u.id) AS annual_badge,
+            (SELECT color FROM annual_badge_palette WHERE slot = 1) AS annual_badge_color,
             CASE WHEN f.accepted THEN 'friend'
                  WHEN f.requested_by = ?1 THEN 'outgoing' ELSE 'incoming' END AS status
          FROM friendships f

@@ -9,6 +9,7 @@ export function AccountSettings() {
   const [nicknameColor, setNicknameColor] = useState<string | null>(null);
   const [tagText, setTagText] = useState('');
   const [tagColor, setTagColor] = useState(defaultTagColor);
+  const [annual, setAnnual] = useState<{text?: string | null; color?: string | null}>({});
   const [badge, setBadge] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -26,6 +27,7 @@ export function AccountSettings() {
       setTagText(user.tag_text ?? '');
       setTagColor(user.tag_color ?? defaultTagColor);
       setBadge(user.discovery_badge ?? null);
+      setAnnual({text: user.annual_badge, color: user.annual_badge_color});
       setReady(true);
     }).catch(error => { if (active) setMessage(error.message); });
     return () => { active = false; };
@@ -65,6 +67,7 @@ export function AccountSettings() {
       setTagText(user.tag_text ?? '');
       setTagColor(user.tag_color ?? defaultTagColor);
       setBadge(user.discovery_badge ?? null);
+      setAnnual({text: user.annual_badge, color: user.annual_badge_color});
       setMessage('Профиль сохранён');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Не удалось сохранить профиль'); }
     finally { setBusy(false); }
@@ -112,6 +115,7 @@ export function AccountSettings() {
           </label>
           <ProfileTag text={tagText.trim()} color={tagColor} />
           <DiscoveryBadge text={badge} />
+          <ProfileTag text={annual.text} color={annual.color} />
           {!!tagText && <button type="button" disabled={busy} onClick={() => setTagText('')}>Убрать тег</button>}
         </div>
       </fieldset>

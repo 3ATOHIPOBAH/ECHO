@@ -19,6 +19,8 @@ pub struct Message {
     tag_text: Option<String>,
     tag_color: Option<String>,
     discovery_badge: Option<String>,
+    annual_badge: Option<String>,
+    annual_badge_color: Option<String>,
     body: String,
     created_at: String,
     attachment_name: Option<String>,
@@ -60,6 +62,8 @@ pub async fn history(
     let mut messages = sqlx::query_as::<_, Message>(
         "SELECT m.id, m.user_id, u.username, u.nickname_color, u.tag_text, u.tag_color,
                 (SELECT label FROM discovery_badges WHERE user_id = u.id) AS discovery_badge,
+                (SELECT label FROM annual_badges WHERE user_id = u.id) AS annual_badge,
+                (SELECT color FROM annual_badge_palette WHERE slot = 1) AS annual_badge_color,
                 CASE WHEN a.message_id IS NOT NULL AND m.body = char(32) THEN '' ELSE m.body END AS body,
                 m.created_at AS created_at, a.name AS attachment_name, length(a.data) AS attachment_size, m.ai_reply,
                 original.id AS reply_to, author.username AS reply_username, author.nickname_color AS reply_color,
@@ -96,11 +100,12 @@ pub async fn send(
     }
     let prompt = ai_prompt(body);
     let price_requested = input.attachment.is_none() && crate::services::price_quote::requested(prompt);
-    let canned = input.attachment.is_none().then(|| configured_reply(prompt)).flatten();
+    let fixed = input.attachment.is_none().then(|| configured_reply(prompt)).flatten();
+    let annual_badge = fixed.and_then(|_| annual_badge_for(prompt));
     let ai_reply = if price_requested {
         Some(crate::services::price_quote::reply().await)
-    } else if canned.is_some() {
-        canned.cloned()
+    } else if let Some(reply) = fixed {
+        Some(reply.clone())
     } else if let Some(prompt) = prompt {
         if prompt.is_empty() || input.attachment.is_some() {
             return Err(AppError::Validation("Напиши /ai и вопрос без вложения".into()));
@@ -145,6 +150,10 @@ pub async fn send(
         .bind(chrono::Utc::now().to_rfc3339()).bind(ai_reply).bind(input.reply_to)
         .bind(&room).bind(&user.id).fetch_optional(&mut *transaction).await?;
     let id = message.ok_or(AppError::Forbidden)?;
+    if let Some(label) = annual_badge {
+        sqlx::query("INSERT INTO annual_badges (user_id,label) VALUES (?,?) ON CONFLICT(user_id) DO NOTHING")
+            .bind(&user.id).bind(label).execute(&mut *transaction).await?;
+    }
     if price_requested {
         if let Some(label) = crate::services::price_quote::badge_label() {
             let award = sqlx::query("INSERT INTO discovery_badges (slot, user_id, label) VALUES (1, ?, ?) ON CONFLICT(slot) DO NOTHING")
@@ -187,11 +196,23 @@ pub async fn send(
 fn configured_reply(prompt: Option<&str>) -> Option<&'static String> {
     use std::{collections::HashMap, sync::OnceLock};
     static REPLIES: OnceLock<HashMap<String, String>> = OnceLock::new();
-    let key = prompt?.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let key = command_key(prompt?);
     REPLIES.get_or_init(|| {
         std::env::var("ECHO_AI_FIXED_REPLIES").ok().and_then(|value| serde_json::from_str(&value).ok())
             .unwrap_or_default()
     }).get(&key)
+}
+
+fn command_key(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+fn annual_badge_for(prompt: Option<&str>) -> Option<String> {
+    let trigger = std::env::var("ECHO_ANNUAL_TRIGGER").ok()?;
+    if trigger.trim().is_empty() || command_key(prompt?) != command_key(&trigger) { return None; }
+    let label = std::env::var("ECHO_ANNUAL_BADGE").ok()?;
+    (!label.trim().is_empty() && label.chars().count() <= 20 && !label.chars().any(char::is_control))
+        .then_some(label)
 }
 
 fn ai_prompt(body: &str) -> Option<&str> {

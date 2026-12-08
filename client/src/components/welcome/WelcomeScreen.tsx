@@ -162,7 +162,7 @@ export function WelcomeScreen({ onRoom, unread, onSignOut }: {
             </form>
             {!friends.length && <p className="text-sm text-[#A0A4A8]">Друзей и заявок пока нет.</p>}
             {friends.map(friend => <div key={friend.id} className="flex flex-wrap items-center gap-3 rounded-lg bg-[#1A1D23] p-3">
-              <strong style={{color: friend.nickname_color ?? undefined}}><DiscoveryBadge text={friend.discovery_badge} />{" "}{friend.username}</strong>
+              <strong style={{color: friend.nickname_color ?? undefined}}><DiscoveryBadge text={friend.discovery_badge} /> <ProfileTag text={friend.annual_badge} color={friend.annual_badge_color} />{" "}{friend.username}</strong>
               <ProfileTag text={friend.tag_text} color={friend.tag_color} />
               <span className="text-sm text-[#A0A4A8]">{friend.status === 'friend' ? 'Друг' : friend.status === 'incoming' ? 'Входящая заявка' : 'Заявка отправлена'}</span>
               {friend.status === 'incoming' &&

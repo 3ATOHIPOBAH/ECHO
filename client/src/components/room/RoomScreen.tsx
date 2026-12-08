@@ -466,7 +466,7 @@ export function RoomScreen({
                 {avatar(profile, profile.username, speaking)}
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium" style={{color: profile.nickname_color ?? undefined}}>
-                    <DiscoveryBadge text={profile.discovery_badge} />{" "}{profile.username}{self?.id === profile.id ? ' · Вы' : ''}
+                    <DiscoveryBadge text={profile.discovery_badge} /> <ProfileTag text={profile.annual_badge} color={profile.annual_badge_color} />{" "}{profile.username}{self?.id === profile.id ? ' · Вы' : ''}
                   </p>
                   <ProfileTag text={profile.tag_text} color={profile.tag_color} />
                   {active && <p className="text-xs text-green-300">Онлайн · В звонке</p>}
