@@ -23,7 +23,7 @@ function linkify(text: string, confirmLink: (url: string) => void) {
     try {
       const url = new URL(trimmed);
       if (url.username || url.password || !['https:', 'http:'].includes(url.protocol)) return part;
-      return <span key={index}><button type="button" className="break-all text-left text-[#BFBAFF] underline"
+      return <span key={index}><button type="button" className="echo-message-link break-all text-left text-[#BFBAFF] underline"
         onClick={() => confirmLink(url.href)}>{trimmed}</button>{part.slice(trimmed.length)}</span>;
     } catch { return part; }
   });
@@ -34,9 +34,14 @@ function merge(messages: RoomMessage[], incoming: RoomMessage[]) {
     .sort((a, b) => a.id - b.id);
 }
 
-export function RoomChat({id, channel}: {id: string; channel: boolean}) {
+export function RoomChat({id, channel, visible, accountId}: {
+  id: string; channel: boolean; visible: boolean; accountId: string;
+}) {
   const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [draft, setDraft] = useState('');
+  const [reply, setReply] = useState<RoomMessage | null>(null);
+  const [highlighted, setHighlighted] = useState<number | null>(null);
+  const composer = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [downloadId, setDownloadId] = useState<number | null>(null);
   const [link, setLink] = useState('');
@@ -106,8 +111,19 @@ export function RoomChat({id, channel}: {id: string; channel: boolean}) {
 
   useEffect(() => {
     const pane = viewport.current;
-    if (pane && shouldFollow.current) pane.scrollTop = pane.scrollHeight;
-  }, [newest]);
+    if (visible && pane && shouldFollow.current) pane.scrollTop = pane.scrollHeight;
+  }, [newest, visible]);
+
+  useEffect(() => {
+    if (highlighted === null) return;
+    const timer = window.setTimeout(() => setHighlighted(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [highlighted]);
+
+  function jumpToMessage(messageId: number) {
+    document.getElementById(`echo-message-${messageId}`)?.scrollIntoView({block: 'nearest'});
+    setHighlighted(messageId);
+  }
 
   async function older() {
     if (loadingOlder || !messages.length) return;
@@ -132,7 +148,8 @@ export function RoomChat({id, channel}: {id: string; channel: boolean}) {
     setSending(true);
     setActionError('');
     try {
-      await apiClient.sendRoomMessage(id, body, file ? await encodeFile(file) : undefined);
+      await apiClient.sendRoomMessage(id, body, file ? await encodeFile(file) : undefined, reply?.id);
+      setReply(null);
       setFile(null);
       setDraft('');
       shouldFollow.current = true;
@@ -142,7 +159,7 @@ export function RoomChat({id, channel}: {id: string; channel: boolean}) {
     finally { setSending(false); }
   }
 
-  return <section className="flex h-full min-h-0 min-w-0 flex-col border-l border-[#2B3344] bg-[#151B26]" aria-label="Чат">
+  return <section className="echo-room-chat flex h-full min-h-0 min-w-0 flex-col border-l border-[#2B3344] bg-[#151B26]" aria-label="Чат">
     <header className="border-b border-[#2B3344] px-4 py-3">
       <h2 className="text-sm font-semibold">{channel ? 'Чат канала' : 'Чат комнаты'}</h2>
     </header>
@@ -152,32 +169,67 @@ export function RoomChat({id, channel}: {id: string; channel: boolean}) {
     }}>
       {hasOlder && <button className="text-xs text-[#C8BFED]" onClick={() => void older()} disabled={loadingOlder}>Загрузить предыдущие</button>}
       {!messages.length && !loadError && <p className="text-sm text-[#A6B0C4]">Пока нет сообщений.</p>}
-      {messages.map(message => <article key={message.id} className="rounded-lg bg-[#1D2535] px-3 py-2">
-        <div className="flex flex-wrap items-baseline gap-2">
-          <strong className="break-all text-xs text-[#DBD2FF]">{message.username}</strong>
-          <time className="text-[11px] text-[#A6B0C4]" dateTime={message.created_at}>
-            {new Date(message.created_at).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})}
-          </time>
-        </div>
-                {message.body && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[#ECEDF5]">
-          {linkify(message.body, setLink)}
-        </p>}
-        {message.attachment_name && <button type="button" disabled={downloadId !== null}
-          className="mt-2 block max-w-full rounded-lg border border-[#354157] bg-[#192334] px-3 py-2 text-left text-sm"
-          onClick={() => void download(message)}>
-          <span className="block break-all text-[#DDD6FE]">{message.attachment_name}</span>
-          <span className="block text-xs text-[#A6B0C4]">{downloadId === message.id ? 'Скачивание…' :
-            `Скачать · ${((message.attachment_size ?? 0) / 1024).toFixed(1)} КБ`}</span>
-        </button>}
-        {message.ai_reply && <div className="mt-2 border-l-2 border-[#8976D7] pl-3">
-          <strong className="text-xs text-[#DBD2FF]">ECHO AI</strong>
-          <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[#ECEDF5]">
-            {linkify(message.ai_reply, setLink)}
-          </p>
-        </div>}
-      </article>)}
+      {messages.map(message => {
+        const mine = Boolean(accountId) && message.user_id === accountId;
+        const replyId = message.reply_to;
+        const quoted = message.reply_body || message.reply_attachment_name || 'Сообщение';
+        const quoteClass = 'mt-1 block w-full min-w-0 overflow-hidden rounded border-l-2 border-[#8976D7] bg-[#191A2A] px-2 py-1 text-left text-xs';
+        return <div key={message.id} className="space-y-2">
+          <article id={`echo-message-${message.id}`} aria-label={`Сообщение от ${message.username}`}
+            className={'w-fit min-w-28 max-w-[88%] rounded-lg px-3 py-2 ' +
+              (mine ? 'ml-auto bg-[#30274A] ' : 'mr-auto bg-[#1D2535] ') +
+              (reply?.id === message.id || highlighted === message.id ? 'ring-2 ring-[#B9A6FF]' : '')}>
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <strong className="break-all text-xs text-[#DBD2FF]" style={{color: message.nickname_color ?? undefined}}>
+                {message.username}
+              </strong>
+              <time className="text-[11px] text-[#A6B0C4]" dateTime={message.created_at}>
+                {new Date(message.created_at).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})}
+              </time>
+              <button type="button" className="echo-reply-button ml-auto px-1 text-xs text-[#C8BFED]"
+                aria-label={`Ответить на сообщение от ${message.username}`} disabled={sending}
+                onClick={() => {setReply(message); composer.current?.focus();}}>Ответить</button>
+            </div>
+            {replyId != null && (() => {
+              const contents = <>
+                <strong className="block truncate" style={{color: message.reply_color ?? undefined}}>
+                  {message.reply_username ?? 'Участник'}
+                </strong>
+                <span className="block truncate text-[#C4C9D8]">{quoted}</span>
+              </>;
+              return messages.some(item => item.id === replyId)
+                ? <button type="button" className={quoteClass} onClick={() => jumpToMessage(replyId)}>{contents}</button>
+                : <blockquote className={quoteClass}>{contents}</blockquote>;
+            })()}
+            {message.body && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[#ECEDF5]">
+              {linkify(message.body, setLink)}
+            </p>}
+            {message.attachment_name && <button type="button" disabled={downloadId !== null}
+              className="mt-2 block max-w-full rounded-lg border border-[#354157] bg-[#192334] px-3 py-2 text-left text-sm"
+              onClick={() => void download(message)}>
+              <span className="block break-all text-[#DDD6FE]">{message.attachment_name}</span>
+              <span className="block text-xs text-[#A6B0C4]">{downloadId === message.id ? 'Скачивание…' :
+                `Скачать · ${((message.attachment_size ?? 0) / 1024).toFixed(1)} КБ`}</span>
+            </button>}
+          </article>
+          {message.ai_reply && <article className="mr-auto w-fit max-w-[88%] rounded-lg border-l-2 border-[#8976D7] bg-[#1D2535] px-3 py-2">
+            <strong className="text-xs text-[#DBD2FF]">ECHO AI</strong>
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[#ECEDF5]">
+              {linkify(message.ai_reply, setLink)}
+            </p>
+          </article>}
+        </div>;
+      })}
     </div>
     {(actionError || loadError) && <p role="alert" className="px-3 text-xs text-red-300">{actionError || loadError}</p>}
+    {reply && <div className="mx-3 flex items-center gap-2 rounded border-l-2 border-[#8976D7] bg-[#20263B] px-3 py-1 text-sm">
+      <div className="min-w-0 flex-1">
+        <strong className="block truncate" style={{color: reply.nickname_color ?? undefined}}>Ответ {reply.username}</strong>
+        <span className="block truncate text-xs text-[#C4C9D8]">{reply.body || reply.attachment_name || 'Сообщение'}</span>
+      </div>
+      <button type="button" aria-label="Отменить ответ" disabled={sending}
+        onClick={() => setReply(null)} className="px-2 text-lg">×</button>
+    </div>}
     {file && <div className="flex justify-between gap-2 px-3 py-2 text-xs">
       <span className="truncate">{file.name}</span>
       <button type="button" disabled={sending} onClick={() => setFile(null)}>Убрать файл</button>
@@ -186,7 +238,7 @@ export function RoomChat({id, channel}: {id: string; channel: boolean}) {
       {sending ? 'ECHO AI отвечает…' : 'Текст после /ai отправляется в NVIDIA. Ответ увидят участники комнаты.'}
     </p>}
     <form className="flex gap-2 border-t border-[#2B3344] p-3" onSubmit={event => void send(event)}>
-      <label className="cursor-pointer rounded-lg bg-[#283247] px-3 py-2" title="Прикрепить файл до 5 МБ">
+      <label className="echo-file-button flex cursor-pointer items-center justify-center rounded-lg bg-[#283247] px-3 py-2" title="Прикрепить файл до 5 МБ">
         <span aria-hidden="true">＋</span>
         <input type="file" className="sr-only" aria-label="Прикрепить файл" disabled={sending} onChange={event => {
           const selected = event.target.files?.[0];
@@ -200,7 +252,7 @@ export function RoomChat({id, channel}: {id: string; channel: boolean}) {
           setFile(selected);
         }} />
       </label>
-      <input className="min-w-0 flex-1 rounded-lg bg-[#252E40] px-3 py-2 text-sm" aria-label="Сообщение"
+      <input ref={composer} className="min-w-0 flex-1 rounded-lg bg-[#252E40] px-3 py-2 text-sm" aria-label="Сообщение" enterKeyHint="send"
         value={draft} disabled={sending} maxLength={2000} placeholder="Сообщение или /ai вопрос" onChange={event => setDraft(event.target.value)} />
       <button className="rounded-lg bg-[#7056C8] px-3 text-sm disabled:opacity-40" disabled={(!draft.trim() && !file) || sending}>Отправить</button>
     </form>

@@ -2,6 +2,7 @@ export interface PublicProfile {
   id: string;
   username: string;
   avatar: string | null;
+  nickname_color?: string | null;
 }
 
 export interface RoomInfo {
@@ -17,23 +18,32 @@ export interface RoomInfo {
 
 export interface RoomMessage {
   id: number;
+  user_id?: string;
   username: string;
+  nickname_color?: string | null;
   body: string;
   created_at: string;
   attachment_name: string | null;
   attachment_size: number | null;
   ai_reply?: string | null;
+  reply_to?: number | null;
+  reply_username?: string | null;
+  reply_color?: string | null;
+  reply_body?: string | null;
+  reply_attachment_name?: string | null;
 }
 
 export interface ChannelInvitation {
   id: string;
   name: string;
   inviter: string;
+  inviter_color?: string | null;
 }
 
 export interface Friend {
   id: string;
   username: string;
+  nickname_color?: string | null;
   status: 'friend' | 'incoming' | 'outgoing';
 }
 
@@ -150,9 +160,9 @@ class ApiClient {
     return (await this.request('/api/v1/profile')).json();
   }
 
-  async updateProfile(username: string, avatar: string | null): Promise<{ user: PublicProfile; email: string }> {
+  async updateProfile(username: string, avatar: string | null, nicknameColor: string | null): Promise<{ user: PublicProfile; email: string }> {
     return (await this.request('/api/v1/profile', {
-      method: 'POST', body: JSON.stringify({ username, avatar }),
+      method: 'POST', body: JSON.stringify({ username, avatar, nickname_color: nicknameColor ?? '' }),
     })).json();
   }
 
@@ -165,9 +175,9 @@ class ApiClient {
     return (await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/messages${query}`)).json();
   }
 
-  async sendRoomMessage(id: string, body: string, attachment?: {name: string; base64: string}) {
+  async sendRoomMessage(id: string, body: string, attachment?: {name: string; base64: string}, replyTo?: number) {
     await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/messages`, {
-      method: 'POST', body: JSON.stringify({body, attachment}),
+      method: 'POST', body: JSON.stringify({body, attachment, reply_to: replyTo}),
     });
   }
 

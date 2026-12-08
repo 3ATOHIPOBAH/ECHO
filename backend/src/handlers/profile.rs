@@ -8,12 +8,14 @@ pub struct Profile {
     id: String,
     username: String,
     avatar: Option<String>,
+    nickname_color: Option<String>,
 }
 
 #[derive(Deserialize)]
 pub struct ProfileUpdate {
     username: String,
     avatar: Option<String>,
+    nickname_color: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -23,7 +25,7 @@ pub struct Me {
 }
 
 pub async fn me(State(state): State<Arc<AppState>>, user: AuthUser) -> Result<Json<Me>, AppError> {
-    let profile = sqlx::query_as::<_, Profile>("SELECT id, username, avatar FROM users WHERE id = ?")
+    let profile = sqlx::query_as::<_, Profile>("SELECT id, username, avatar, nickname_color FROM users WHERE id = ?")
         .bind(&user.id).fetch_one(&state.db).await?;
     Ok(Json(Me { user: profile, email: user.email }))
 }
@@ -43,10 +45,20 @@ pub async fn update(
             return Err(AppError::Validation("Аватар должен быть компактным изображением PNG".into()));
         }
     }
+    let color = input.nickname_color.as_deref().map(str::trim);
+    if color.is_some_and(|value| !value.is_empty() &&
+        !(value.len() == 7 && value.starts_with('#') && value.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)))
+    {
+        return Err(AppError::Validation("Укажите цвет в формате #RRGGBB".into()));
+    }
+    let color = color.map(str::to_ascii_uppercase);
     let result = sqlx::query_as::<_, Profile>(
-        "UPDATE users SET username = ?, avatar = ?, updated_at = datetime('now') WHERE id = ?
-         RETURNING id, username, avatar",
-    ).bind(name).bind(&input.avatar).bind(&user.id).fetch_one(&state.db).await;
+        "UPDATE users
+         SET username = ?1, avatar = ?2, updated_at = datetime('now'),
+             nickname_color = CASE WHEN ?3 IS NULL THEN nickname_color ELSE NULLIF(?3, '') END
+         WHERE id = ?4
+         RETURNING id, username, avatar, nickname_color",
+    ).bind(name).bind(&input.avatar).bind(color).bind(&user.id).fetch_one(&state.db).await;
     let profile = match result {
         Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
             return Err(AppError::Validation("Такой ник уже занят".into()));
@@ -63,7 +75,7 @@ pub async fn participants(
         return Err(AppError::Forbidden);
     }
     let users = sqlx::query_as::<_, Profile>(
-        "SELECT u.id, u.username, u.avatar FROM participants p
+        "SELECT u.id, u.username, u.avatar, u.nickname_color FROM participants p
          JOIN users u ON u.id = p.user_id
          JOIN rooms r ON r.id = p.room_id
          WHERE p.room_id = ? AND p.left_at IS NULL AND r.is_active = 1",

@@ -109,7 +109,7 @@ export function DeviceTest({ onClose, cameraId, microphoneId }: Props) {
   return (
     <div role="dialog" aria-modal="true" aria-label="Проверка устройств"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 text-white">
-      <section className="w-full max-w-xl space-y-4 rounded-xl bg-[#1A1D23] p-5">
+      <section className="max-h-full w-full max-w-xl space-y-4 overflow-auto rounded-xl bg-[#1A1D23] p-5">
         <header className="flex items-center justify-between">
           <h2 className="text-xl font-semibold">Проверка устройств</h2>
           <button type="button" onClick={onClose}>Закрыть</button>
@@ -124,7 +124,7 @@ export function DeviceTest({ onClose, cameraId, microphoneId }: Props) {
             {recording ? 'Запись… говорите' : 'Записать 4 секунды'}
           </button>
         </div>
-        {audio && <audio src={audio} controls aria-label="Запись микрофона" />}
+        {audio && <audio src={audio} controls className="max-w-full" aria-label="Запись микрофона" />}
         {error && <p role="alert" className="text-red-300">{error}</p>}
       </section>
     </div>

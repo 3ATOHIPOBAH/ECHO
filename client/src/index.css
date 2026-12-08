@@ -18,6 +18,7 @@ body {
 
 #root {
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 /* Custom scrollbar */
@@ -43,4 +44,68 @@ body {
 *:focus-visible {
   outline: 2px solid #6C5CE7;
   outline-offset: 2px;
+}
+.echo-compact {
+  padding-top: env(safe-area-inset-top);
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+
+.echo-compact nav[aria-label="Основное меню"],
+.echo-compact nav[aria-label="Разделы комнаты"] {
+  padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
+}
+
+.echo-compact .echo-welcome {
+  align-items: flex-start;
+  padding: 1.25rem 1rem;
+}
+
+.echo-compact button:not(.echo-message-link),
+.echo-compact select,
+.echo-compact summary,
+.echo-compact .echo-file-button {
+  min-height: 44px;
+}
+
+.echo-compact input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+.echo-compact textarea,
+.echo-compact select {
+  font-size: 16px;
+}
+
+.echo-compact summary {
+  line-height: 44px;
+}
+
+.echo-compact .echo-room-chat {
+  border-left: 0;
+}
+
+.echo-compact .echo-file-button,
+.echo-compact button[aria-label^="Звук участника"] {
+  min-width: 44px;
+}
+
+.echo-compact .echo-call-button {
+  display: grid;
+  min-height: 48px;
+  place-content: center;
+  border-radius: 0.5rem;
+  background: #283247;
+  font-size: 0.8125rem;
+  line-height: 1rem;
+}
+
+.echo-compact .echo-call-button[aria-pressed="true"] {
+  background: #2f2a4d;
+  color: #e1d9ff;
+}
+
+.echo-compact .echo-call-button:disabled {
+  opacity: 0.5;
+}
+
+.echo-compact .echo-leave {
+  background: #572837;
+  color: #ffd2d9;
 }

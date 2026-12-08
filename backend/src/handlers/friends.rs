@@ -7,6 +7,7 @@ use crate::{error::AppError, middleware::AuthUser, state::AppState};
 pub struct Friend {
     id: String,
     username: String,
+    nickname_color: Option<String>,
     status: String,
 }
 
@@ -17,7 +18,7 @@ pub struct FriendRequest {
 
 pub async fn list(State(state): State<Arc<AppState>>, user: AuthUser) -> Result<Json<Vec<Friend>>, AppError> {
     let rows = sqlx::query_as::<_, Friend>(
-        "SELECT u.id, u.username,
+        "SELECT u.id, u.username, u.nickname_color,
             CASE WHEN f.accepted THEN 'friend'
                  WHEN f.requested_by = ?1 THEN 'outgoing' ELSE 'incoming' END AS status
          FROM friendships f

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { apiClient, serverAddress, saveServerAddress, usesHostedServer, type Friend, type RoomConnection, type RoomInfo, type ChannelInvitation } from '../../services/api';
 
-const field = 'w-full rounded-lg border border-[#2E333B] bg-[#1A1D23] px-4 py-3';
+const field = 'w-full min-w-0 rounded-lg border border-[#2E333B] bg-[#1A1D23] px-4 py-3';
 const button = 'rounded-lg bg-[#6C5CE7] px-4 py-3 font-semibold disabled:opacity-50';
 
 export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomConnection) => void }) {
@@ -70,7 +70,7 @@ export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomConnection) => vo
   }
 
   return (
-    <main className="flex min-h-full items-center justify-center bg-[#101622] p-6 text-white">
+    <main className="echo-welcome flex min-h-full items-center justify-center bg-[#101622] p-6 text-white">
       <div className="w-full max-w-md space-y-5">
         <header className="text-center">
           <h1 className="text-3xl font-bold">ECHO</h1>
@@ -107,7 +107,7 @@ export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomConnection) => vo
             {!!invitations.length && <section aria-label="Приглашения" className="space-y-2">
               <h2 className="font-semibold">Приглашения</h2>
               {invitations.map(invite => <div key={invite.id} className="flex flex-wrap items-center gap-3 rounded-lg bg-[#192334] p-3">
-                <span className="min-w-0 flex-1 break-words"><strong>{invite.name}</strong><br/><small>От {invite.inviter}</small></span>
+                <span className="min-w-0 flex-1 break-words"><strong>{invite.name}</strong><br/><small>От <span style={{color: invite.inviter_color ?? undefined}}>{invite.inviter}</span></small></span>
                 <button type="button" disabled={busy} onClick={() => void run(async () => onRoom(await apiClient.joinRoom(invite.id)))}>Войти</button>
                 <button type="button" disabled={busy} onClick={() => void run(async () => {
                   await apiClient.dismissInvitation(invite.id);
@@ -132,7 +132,7 @@ export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomConnection) => vo
             </form>
             {!friends.length && <p className="text-sm text-[#A0A4A8]">Друзей и заявок пока нет.</p>}
             {friends.map(friend => <div key={friend.id} className="flex flex-wrap items-center gap-3 rounded-lg bg-[#1A1D23] p-3">
-              <strong>{friend.username}</strong>
+              <strong style={{color: friend.nickname_color ?? undefined}}>{friend.username}</strong>
               <span className="text-sm text-[#A0A4A8]">{friend.status === 'friend' ? 'Друг' : friend.status === 'incoming' ? 'Входящая заявка' : 'Заявка отправлена'}</span>
               {friend.status === 'incoming' &&
                 <button type="button" disabled={busy} onClick={() => void run(() => respond(friend.id, true))}>Принять</button>}

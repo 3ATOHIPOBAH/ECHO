@@ -13,12 +13,19 @@ pub struct History {
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Message {
     id: i64,
+    user_id: String,
     username: String,
+    nickname_color: Option<String>,
     body: String,
     created_at: String,
     attachment_name: Option<String>,
     attachment_size: Option<i64>,
     ai_reply: Option<String>,
+    reply_to: Option<i64>,
+    reply_username: Option<String>,
+    reply_color: Option<String>,
+    reply_body: Option<String>,
+    reply_attachment_name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -31,6 +38,7 @@ pub struct AttachmentInput {
 pub struct MessageInput {
     body: String,
     attachment: Option<AttachmentInput>,
+    reply_to: Option<i64>,
 }
 
 async fn require_member(db: &SqlitePool, room: &str, user: &str) -> Result<(), AppError> {
@@ -47,11 +55,17 @@ pub async fn history(
 ) -> Result<Json<Vec<Message>>, AppError> {
     require_member(&state.db, &room, &user.id).await?;
     let mut messages = sqlx::query_as::<_, Message>(
-        "SELECT m.id, u.username, CASE WHEN a.message_id IS NOT NULL AND m.body = char(32) THEN '' ELSE m.body END AS body,
-                m.created_at AS created_at, a.name AS attachment_name, length(a.data) AS attachment_size,
-                m.ai_reply AS ai_reply
+        "SELECT m.id, m.user_id, u.username, u.nickname_color,
+                CASE WHEN a.message_id IS NOT NULL AND m.body = char(32) THEN '' ELSE m.body END AS body,
+                m.created_at AS created_at, a.name AS attachment_name, length(a.data) AS attachment_size, m.ai_reply,
+                original.id AS reply_to, author.username AS reply_username, author.nickname_color AS reply_color,
+                substr(NULLIF(trim(original.body), ''), 1, 180) AS reply_body, file.name AS reply_attachment_name
          FROM room_messages m JOIN users u ON u.id = m.user_id
-         LEFT JOIN room_attachments a ON a.message_id = m.id WHERE m.room_id = ? AND m.id < ?
+         LEFT JOIN room_attachments a ON a.message_id = m.id
+         LEFT JOIN room_messages original ON original.id = m.reply_to AND original.room_id = m.room_id
+         LEFT JOIN users author ON author.id = original.user_id
+         LEFT JOIN room_attachments file ON file.message_id = original.id
+         WHERE m.room_id = ? AND m.id < ?
          ORDER BY m.id DESC LIMIT 50",
     ).bind(room).bind(query.before.unwrap_or(i64::MAX)).fetch_all(&state.db).await?;
     messages.reverse();
@@ -68,6 +82,14 @@ pub async fn send(
         return Err(AppError::Validation("Введите сообщение до 2000 символов или выберите файл".into()));
     }
     require_member(&state.db, &room, &user.id).await?;
+    if let Some(reply_to) = input.reply_to {
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM room_messages WHERE id = ? AND room_id = ?)",
+        ).bind(reply_to).bind(&room).fetch_one(&state.db).await?;
+        if !exists {
+            return Err(AppError::Validation("Сообщение для ответа недоступно".into()));
+        }
+    }
     let ai_reply = if let Some(prompt) = ai_prompt(body) {
         if prompt.is_empty() || input.attachment.is_some() {
             return Err(AppError::Validation("Напиши /ai и вопрос без вложения".into()));
@@ -103,12 +125,14 @@ pub async fn send(
 
     let mut transaction = state.db.begin().await?;
     let message: Option<i64> = sqlx::query_scalar(
-        "INSERT INTO room_messages (room_id, user_id, body, created_at, ai_reply)
-         SELECT r.id, p.user_id, ?1, ?2, ?3 FROM rooms r JOIN participants p ON p.room_id = r.id
-         WHERE r.id = ?4 AND r.is_active = 1 AND p.user_id = ?5 AND p.left_at IS NULL AND p.is_banned = 0
+        "INSERT INTO room_messages (room_id, user_id, body, created_at, ai_reply, reply_to)
+         SELECT r.id, p.user_id, ?1, ?2, ?3, ?4 FROM rooms r JOIN participants p ON p.room_id = r.id
+         WHERE r.id = ?5 AND r.is_active = 1 AND p.user_id = ?6 AND p.left_at IS NULL AND p.is_banned = 0
+           AND (?4 IS NULL OR EXISTS (SELECT 1 FROM room_messages WHERE id = ?4 AND room_id = r.id))
          RETURNING id",
-    ).bind(if body.is_empty() { " " } else { body }).bind(chrono::Utc::now().to_rfc3339()).bind(ai_reply).bind(room).bind(user.id)
-        .fetch_optional(&mut *transaction).await?;
+    ).bind(if body.is_empty() { " " } else { body })
+        .bind(chrono::Utc::now().to_rfc3339()).bind(ai_reply).bind(input.reply_to)
+        .bind(room).bind(user.id).fetch_optional(&mut *transaction).await?;
     let id = message.ok_or(AppError::Forbidden)?;
     if let Some((name, bytes)) = attachment {
         sqlx::query("INSERT INTO room_attachments (message_id, name, data) VALUES (?, ?, ?)")
@@ -186,13 +210,14 @@ pub struct Invitation {
     id: String,
     name: String,
     inviter: String,
+    inviter_color: Option<String>,
 }
 
 pub async fn invitations(
     State(state): State<Arc<AppState>>, user: AuthUser,
 ) -> Result<Json<Vec<Invitation>>, AppError> {
     let invitations = sqlx::query_as::<_, Invitation>(
-        "SELECT r.id, r.name, u.username AS inviter FROM channel_invitations i
+        "SELECT r.id, r.name, u.username AS inviter, u.nickname_color AS inviter_color FROM channel_invitations i
          JOIN rooms r ON r.id = i.room_id JOIN users u ON u.id = r.owner_id
          WHERE i.user_id = ? AND r.is_active = 1 AND r.is_permanent = 1 AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.room_id = i.room_id AND p.user_id = i.user_id) ORDER BY r.name",
     ).bind(user.id).fetch_all(&state.db).await?;
