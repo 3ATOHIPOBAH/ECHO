@@ -7,6 +7,7 @@ import { DeviceTest } from './components/settings/DeviceTest';
 import { apiClient, ApiError, type RoomConnection, type RoomEntry, type ChannelUnread } from './services/api';
 import { FullscreenButton } from './components/FullscreenButton';
 import { RoomChat } from './components/room/RoomChat';
+import { ChannelNotifications } from './components/room/ChannelNotifications';
 import { ChannelSettings } from './components/room/ChannelSettings';
 import { useCompactLayout } from './hooks/useCompactLayout';
 
@@ -54,10 +55,32 @@ export function App() {
   }, []);
   const chatOpen = compact ? roomView === 'chat' : chatVisible;
   const unreadHere = unread.find(channel => channel.id === roomId)?.unread ?? 0;
-  const mentions = unread.filter(channel => channel.mentions > 0 && (channel.id !== roomId || !chatOpen));
-  const mentionNotice = <div role="status" className={mentions.length
-    ? 'shrink-0 truncate border-b border-[#443963] bg-[#2F2A4D] px-4 py-2 text-sm text-[#E1D9FF]' : 'sr-only'}>
-    {mentions.length > 0 && mentions.map(channel => `${channel.name} · упоминания и ответы: ${channel.mentions}`).join(' · ')}
+  const [jump, setJump] = useState<{id: number; sequence: number} | null>(null);
+  const notifications = unread.filter(channel => channel.notifications > 0 &&
+    channel.notification_message_id !== null && (channel.id !== roomId || !chatOpen));
+  function openRoom(entry: RoomEntry) {
+    setNotice('');
+    setCallError('');
+    setChatVisible(true);
+    setRoomView('chat');
+    setConnection({room: entry.room});
+  }
+  async function openNotification(channel: ChannelUnread) {
+    if (channel.notification_message_id === null) return;
+    if (channel.id !== roomId && connection?.livekit && !window.confirm('Выйти из звонка и открыть другой канал?')) return;
+    try {
+      if (channel.id !== roomId) openRoom(await apiClient.enterRoom(channel.id));
+      else {setChatVisible(true); setRoomView('chat');}
+      const id = channel.notification_message_id;
+      setJump(previous => ({id, sequence: (previous?.sequence ?? 0) + 1}));
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : 'Не удалось открыть сообщение');
+    }
+  }
+  const mentionNotice = notifications.length > 0 && <div role="region" aria-label="Уведомления каналов"
+    className="flex shrink-0 gap-2 overflow-x-auto border-b border-[#443963] bg-[#2F2A4D] px-4 py-2 text-sm text-[#E1D9FF]">
+    {notifications.map(channel => <button key={channel.id} type="button" className="shrink-0"
+      onClick={() => void openNotification(channel)}>{channel.name} · новых: {channel.notifications}</button>)}
   </div>;
 
   useEffect(() => {
@@ -88,6 +111,7 @@ export function App() {
     setAccountId('');
     setRoomView('chat');
     setCallError('');
+    setJump(null);
   }
 
   async function joinCall() {
@@ -119,6 +143,7 @@ export function App() {
             </button>
             <FullscreenButton />
           </>}
+          {room.is_permanent && <ChannelNotifications key={room.id} id={room.id} />}
           {room.is_permanent && accountId === room.owner_id &&
             <button type="button" aria-label="Настройки канала" onClick={() => setChannelSettings(true)}>
               {compact ? 'Настроить' : 'Настройки канала'}
@@ -132,6 +157,7 @@ export function App() {
             </button>
           </div>}
         {mentionNotice}
+        {notice && <p role="status" className="px-4 py-2 text-sm text-[#C8BFED]">{notice}</p>}
         {callError && <p role="alert" className="shrink-0 px-4 py-2 text-sm text-red-300">{callError}</p>}
         <div className="relative min-h-0 flex-1">
           <div hidden={compact && roomView === 'chat'}
@@ -148,7 +174,7 @@ export function App() {
           <div hidden={compact ? roomView !== 'chat' : !chatVisible}
             className={compact ? 'h-full' : 'absolute inset-y-0 right-0 w-[clamp(18rem,31vw,30rem)]'}>
             <RoomChat key={room.id} id={room.id} channel={room.is_permanent} accountId={accountId}
-              visible={compact ? roomView === 'chat' : chatVisible} />
+              visible={chatOpen} jump={jump} />
           </div>
         </div>
         {compact && <nav aria-label="Разделы комнаты" className="grid shrink-0 grid-cols-3 gap-1 border-t border-[#2B3344] bg-[#151B26] px-2 py-1">
@@ -185,7 +211,7 @@ export function App() {
           {settings ? <div className="mx-auto max-w-5xl">
             <AccountSettings /><SettingsScreen />
             <button type="button" className="m-4 rounded-lg bg-[#283247] px-3 py-2" onClick={() => setTestDevices(true)}>Проверка устройств</button>
-          </div> : <WelcomeScreen unread={unread} onSignOut={() => setUnread([])} onRoom={room => {setNotice(''); setCallError(''); setChatVisible(true); setRoomView('chat'); setConnection({room: room.room});}} />}
+          </div> : <WelcomeScreen unread={unread} onSignOut={() => setUnread([])} onRoom={entry => {setJump(null); openRoom(entry);}} />}
         </div>
       </div>
       {testDevices && <DeviceTest onClose={() => setTestDevices(false)} />}

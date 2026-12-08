@@ -34,8 +34,9 @@ function merge(messages: RoomMessage[], incoming: RoomMessage[]) {
     .sort((a, b) => a.id - b.id);
 }
 
-export function RoomChat({id, channel, visible, accountId}: {
+export function RoomChat({id, channel, visible, accountId, jump}: {
   id: string; channel: boolean; visible: boolean; accountId: string;
+  jump: {id: number; sequence: number} | null;
 }) {
   const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [draft, setDraft] = useState('');
@@ -82,7 +83,8 @@ export function RoomChat({id, channel, visible, accountId}: {
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
   const viewport = useRef<HTMLDivElement>(null);
-  const shouldFollow = useRef(true);
+  const shouldFollow = useRef(!jump);
+  const [target, setTarget] = useState<number | null>(null);
   const lastRead = useRef(0);
   const newest = messages[messages.length - 1]?.id;
   const askingAi = /^\s*\/ai(?:\s|$)/u.test(draft);
@@ -114,6 +116,32 @@ export function RoomChat({id, channel, visible, accountId}: {
     const pane = viewport.current;
     if (visible && pane && shouldFollow.current) pane.scrollTop = pane.scrollHeight;
   }, [newest, visible]);
+
+  useEffect(() => {
+    if (!jump) return;
+    let active = true;
+    shouldFollow.current = false;
+    void apiClient.roomMessages(id, jump.id + 1).then(batch => {
+      if (!active) return;
+      if (!batch.some(message => message.id === jump.id)) {
+        setActionError('Сообщение больше недоступно');
+        return;
+      }
+      setMessages(current => merge(current, batch));
+      setTarget(jump.id);
+    }).catch(() => { if (active) setActionError('Не удалось открыть сообщение'); });
+    return () => {active = false;};
+  }, [id, jump]);
+
+  useEffect(() => {
+    if (target === null || !visible) return;
+    const element = document.getElementById(`echo-message-${target}`);
+    if (element) {
+      element.scrollIntoView({block: 'center'});
+      setHighlighted(target);
+      setTarget(null);
+    }
+  }, [target, visible]);
 
   useEffect(() => {
     if (!channel || !visible || !newest) return;

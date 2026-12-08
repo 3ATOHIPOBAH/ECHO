@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { apiClient, type RoomInfo } from '../../services/api';
+import { useEffect, useState, type FormEvent } from 'react';
+import { apiClient, serverAddress, type ChannelAccess, type RoomInfo } from '../../services/api';
 
 const field = 'w-full rounded-lg bg-[#283247] px-3 py-2 text-sm';
 
@@ -13,6 +13,24 @@ export function ChannelSettings({room, onClose, onUpdate, onDelete}: {
   const [confirm, setConfirm] = useState(false);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
+  const [access, setAccess] = useState<ChannelAccess | null>(null);
+  const [hours, setHours] = useState(24);
+  const [approval, setApproval] = useState(true);
+  useEffect(() => {
+    let active = true;
+    const refresh = () => apiClient.channelAccess(room.id)
+      .then(data => { if (active) setAccess(data); })
+      .catch(() => undefined);
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 5000);
+    return () => {active = false; window.clearInterval(timer);};
+  }, [room.id]);
+
+  async function updateAccess(action: () => Promise<void>) {
+    await action();
+    setAccess(await apiClient.channelAccess(room.id));
+  }
+  const link = access?.link && `${serverAddress()}/#invite=${access.link.token}`;
 
   async function run(action: () => Promise<void>) {
     if (busy) return;
@@ -59,6 +77,42 @@ export function ChannelSettings({room, onClose, onUpdate, onDelete}: {
         </label>
         <button disabled={busy} className="rounded-lg bg-[#283247] px-3 py-2 text-sm">Пригласить</button>
       </form>
+      {access && <section aria-label="Доступ к каналу" className="space-y-2 border-t border-[#354157] pt-3">
+        <label className="block text-sm">
+          <input type="checkbox" checked={access.code_enabled} disabled={busy}
+            onChange={event => {
+              const enabled = event.target.checked;
+              void run(() => updateAccess(() => apiClient.setCodeAccess(room.id, enabled)));
+            }} /> Вход новых участников по коду
+        </label>
+        <p className="text-xs text-[#A6B0C4]">Участники канала сохраняют доступ после отключения кода.</p>
+        <label className="block text-sm">Срок ссылки
+          <select className={field} value={hours} onChange={event => setHours(Number(event.target.value))}>
+            <option value={1}>1 час</option><option value={24}>24 часа</option><option value={168}>7 дней</option>
+          </select>
+        </label>
+        <label className="block text-sm"><input type="checkbox" checked={approval}
+          onChange={event => setApproval(event.target.checked)} /> Одобрять новых участников</label>
+        <button type="button" disabled={busy}
+          onClick={() => void run(() => updateAccess(() => apiClient.createChannelLink(room.id, hours, approval)))}>
+          {link ? 'Заменить ссылку' : 'Создать ссылку'}
+        </button>
+        {link && access.link && <div className="space-y-2">
+          <input aria-label="Ссылка на канал" className={field} value={link} readOnly onFocus={event => event.target.select()} />
+          <small>Действует до {new Date(access.link.expires_at * 1000).toLocaleString('ru-RU')}</small>
+          <div className="flex flex-wrap gap-3">
+            <button type="button" onClick={() => void run(async () => { await navigator.clipboard.writeText(link); setStatus('Ссылка скопирована'); })}>Скопировать</button>
+            <button type="button" disabled={busy} onClick={() => void run(() => updateAccess(() => apiClient.revokeChannelLink(room.id)))}>Отозвать ссылку</button>
+          </div>
+        </div>}
+        {access.requests.map(request => <div key={request.user_id} className="flex flex-wrap gap-2 text-sm">
+          <strong className="min-w-0 flex-1 truncate">{request.username}</strong>
+          <button type="button" disabled={busy} onClick={() => void run(() => updateAccess(() =>
+            apiClient.respondChannelRequest(room.id, request.user_id, true)))}>Одобрить</button>
+          <button type="button" disabled={busy} onClick={() => void run(() => updateAccess(() =>
+            apiClient.respondChannelRequest(room.id, request.user_id, false)))}>Отклонить</button>
+        </div>)}
+      </section>}
       {confirm ? <div className="space-y-2">
         <p className="text-sm">Удалить канал «{room.name}»? Участники потеряют доступ к каналу и его чату.</p>
         <button type="button" disabled={busy} className="mr-3 text-red-300" onClick={() => void run(async () => {

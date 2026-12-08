@@ -75,7 +75,16 @@ export function saveServerAddress(input: string) {
   apiClient.clearToken();
 }
 
-export interface ChannelUnread { id: string; name: string; unread: number; mentions: number }
+export type NotificationMode = 'all' | 'mentions' | 'off';
+export interface ChannelUnread {
+  id: string; name: string; unread: number; mentions: number;
+  notifications: number; notification_message_id: number | null;
+}
+export interface ChannelAccess {
+  code_enabled: boolean;
+  link: {token: string; expires_at: number; approval_required: boolean} | null;
+  requests: {user_id: string; username: string}[];
+}
 
 export class ApiError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }
@@ -173,6 +182,46 @@ class ApiClient {
 
   async roomProfiles(roomId: string): Promise<{ participants: PublicProfile[]; voice?: string[] | null }> {
     return (await this.request(`/api/v1/rooms/${encodeURIComponent(roomId)}/profiles`)).json();
+  }
+
+  async channelAccess(id: string): Promise<ChannelAccess> {
+    return (await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/access`)).json();
+  }
+
+  async setCodeAccess(id: string, value: boolean) {
+    await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/access`, {
+      method: 'POST', body: JSON.stringify({code_enabled: value}),
+    });
+  }
+
+  async createChannelLink(id: string, hours: number, approval: boolean) {
+    await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/link`, {
+      method: 'POST', body: JSON.stringify({hours, approval_required: approval}),
+    });
+  }
+
+  async revokeChannelLink(id: string) {
+    await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/link`, {method: 'DELETE'});
+  }
+
+  async respondChannelRequest(room: string, user: string, approved: boolean) {
+    await this.request(`/api/v1/rooms/${encodeURIComponent(room)}/requests/${encodeURIComponent(user)}`, {
+      method: 'POST', body: JSON.stringify({approved}),
+    });
+  }
+
+  async joinChannelLink(token: string): Promise<RoomEntry | {pending: true}> {
+    return (await this.request(`/api/v1/channel-links/${encodeURIComponent(token)}/join`, {method: 'POST'})).json();
+  }
+
+  async channelNotifications(id: string): Promise<{mode: NotificationMode}> {
+    return (await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/notifications`)).json();
+  }
+
+  async setChannelNotifications(id: string, mode: NotificationMode) {
+    await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/notifications`, {
+      method: 'POST', body: JSON.stringify({mode}),
+    });
   }
 
   async channelUnread(): Promise<ChannelUnread[]> {

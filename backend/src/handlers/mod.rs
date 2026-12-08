@@ -37,6 +37,11 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/v1/profile", axum::routing::get(profile::me).post(profile::update))
         .route("/api/v1/rooms/:room_id/profiles", axum::routing::get(profile::participants))
 
+        .route("/api/v1/channel-links/:token/join", axum::routing::post(rooms::join_by_link))
+        .route("/api/v1/rooms/:id/access", axum::routing::get(channel::access).post(channel::set_access))
+        .route("/api/v1/rooms/:id/link", axum::routing::post(channel::create_link).delete(channel::revoke_link))
+        .route("/api/v1/rooms/:id/requests/:user", axum::routing::post(channel::respond_request))
+        .route("/api/v1/rooms/:id/notifications", axum::routing::get(channel::notification_setting).post(channel::set_notification_setting))
         .route("/api/v1/channel-unread", axum::routing::get(channel::unread))
         .route("/api/v1/rooms/:id/read", axum::routing::post(channel::mark_read))
         .route("/api/v1/channel-invitations", axum::routing::get(channel::invitations))

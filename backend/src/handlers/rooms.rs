@@ -139,6 +139,7 @@ pub async fn join_by_code(
     let room = crate::repository::room_repo::get_by_code(&state.db, &code)
         .await?
         .ok_or(AppError::RoomNotFound)?;
+    require_channel_entry(&state, &auth_user, &room.id).await?;
     join_allowed(&state, &auth_user, &room.id, options.chat_only).await
 }
 
@@ -149,10 +150,52 @@ pub async fn join_room(
     Query(options): Query<JoinOptions>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_visibility(&state, &auth_user, &room_id).await?;
+    require_channel_entry(&state, &auth_user, &room_id).await?;
     join_allowed(&state, &auth_user, &room_id, options.chat_only).await
 }
 
-async fn join_allowed(
+async fn require_channel_entry(state: &AppState, user: &AuthUser, room: &str) -> Result<(), AppError> {
+    let allowed: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM rooms r WHERE r.id = ?1 AND
+         (r.code_enabled = 1 OR r.owner_id = ?2
+          OR EXISTS(SELECT 1 FROM participants p WHERE p.room_id = r.id AND p.user_id = ?2 AND p.is_banned = 0)
+          OR EXISTS(SELECT 1 FROM channel_invitations i WHERE i.room_id = r.id AND i.user_id = ?2)))"
+    ).bind(room).bind(&user.id).fetch_one(&state.db).await?;
+    if !allowed { return Err(AppError::Forbidden); }
+    Ok(())
+}
+
+pub async fn join_by_link(
+    State(state): State<Arc<AppState>>, user: AuthUser, Path(token): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    if uuid::Uuid::parse_str(&token).is_err() { return Err(AppError::RoomNotFound); }
+    let link: Option<(String, bool)> = sqlx::query_as(
+        "SELECT l.room_id, l.approval_required FROM channel_links l JOIN rooms r ON r.id=l.room_id
+         WHERE l.token=? AND l.expires_at>unixepoch() AND r.is_active=1"
+    ).bind(&token).fetch_optional(&state.db).await?;
+    let (room, approval) = link.ok_or(AppError::RoomNotFound)?;
+    if crate::repository::moderation_repo::is_user_banned(&state.db, &room, &user.id).await? {
+        return Err(AppError::UserBanned);
+    }
+    if approval {
+        let known: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM participants WHERE room_id=?1 AND user_id=?2 AND is_banned=0
+             UNION ALL SELECT 1 FROM channel_invitations WHERE room_id=?1 AND user_id=?2)"
+        ).bind(&room).bind(&user.id).fetch_one(&state.db).await?;
+        if !known {
+            let result = sqlx::query(
+                "INSERT INTO channel_join_requests (room_id,user_id,token)
+                 SELECT room_id,?,token FROM channel_links WHERE token=? AND expires_at>unixepoch()
+                 ON CONFLICT(room_id,user_id) DO UPDATE SET token=excluded.token"
+            ).bind(&user.id).bind(&token).execute(&state.db).await?;
+            if result.rows_affected() != 1 { return Err(AppError::RoomNotFound); }
+            return Ok(Json(json!({"pending":true})));
+        }
+    }
+    join_allowed(&state, &user, &room, true).await
+}
+
+pub(crate) async fn join_allowed(
     state: &AppState,
     auth_user: &AuthUser,
     room_id: &str,

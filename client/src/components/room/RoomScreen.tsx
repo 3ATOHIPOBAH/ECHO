@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { LiveKitService, LiveKitConfig, LiveKitEvents } from '../../services/livekit';
 import { apiClient, type PublicProfile, type RoomConnection } from '../../services/api';
-import { Room, Track, TrackEvent } from 'livekit-client';
+import { Room, Track, TrackEvent, VideoQuality } from 'livekit-client';
+import { pttKeys, usePushToTalk } from '../../hooks/usePushToTalk';
 import { CallDiagnostics } from './CallDiagnostics';
 import { DeviceTest } from '../settings/DeviceTest';
 
@@ -51,6 +52,17 @@ export function RoomScreen({
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [mic, setMic] = useState(false);
+  const [ptt, setPtt] = useState(() => localStorage.getItem('echo-ptt-enabled') === 'true');
+  const [pttKey, setPttKey] = useState(() => localStorage.getItem('echo-ptt-key') ?? 'AltRight');
+  const micQueue = useRef(Promise.resolve());
+  const [deafened, setDeafened] = useState(false);
+  const deafenRef = useRef(false);
+  const [lowBandwidth, setLowBandwidth] = useState(() => localStorage.getItem('echo-low-bandwidth') === 'true');
+  const lowRef = useRef(lowBandwidth);
+  const [screens, setScreens] = useState<Array<{id:string; name:string}>>([]);
+  const [pinned, setPinned] = useState<string | null>(null);
+  const pinRef = useRef<string | null>(null);
+  pinRef.current = pinned;
   const [camera, setCamera] = useState(false);
   const [shareAudio, setShareAudio] = useState(false);
   const [publishedAudio, setPublishedAudio] = useState(false);
@@ -68,19 +80,45 @@ export function RoomScreen({
   const [mediaError, setMediaError] = useState('');
   const [levels, setLevels] = useState<Record<string, {volume: number; muted: boolean; video: boolean}>>({});
   const playback = useRef(new Map<string, {volume: number; muted: boolean; video: boolean}>());
-  const remoteElements = useRef(new Map<string, {owner: string; element: HTMLMediaElement}>());
+  const remoteElements = useRef(new Map<string, {owner: string; element: HTMLMediaElement; track: Track}>());
+
+  function toggleDeafen() {
+    const next = !deafenRef.current;
+    deafenRef.current = next;
+    setDeafened(next);
+    for (const {owner, element} of remoteElements.current.values()) {
+      if (element instanceof HTMLAudioElement) element.muted = next || !!playback.current.get(owner)?.muted;
+    }
+  }
+
+  function changeBandwidth(enabled: boolean) {
+    lowRef.current = enabled;
+    setLowBandwidth(enabled);
+    localStorage.setItem('echo-low-bandwidth', String(enabled));
+    for (const peer of serviceRef.current?.getRoom()?.remoteParticipants.values() ?? []) {
+      for (const publication of peer.videoTrackPublications.values()) {
+        publication.setVideoQuality(enabled ? VideoQuality.LOW : VideoQuality.HIGH);
+      }
+    }
+  }
+
+  useEffect(() => {
+    for (const [id, {owner, element}] of remoteElements.current) {
+      if (element instanceof HTMLVideoElement) element.hidden = (!!pinned && id !== pinned) || playback.current.get(owner)?.video === false;
+    }
+  }, [pinned]);
 
   function updatePlayback(id: string, change: Partial<{volume: number; muted: boolean; video: boolean}>) {
     const next = {volume: 100, muted: false, video: true, ...playback.current.get(id), ...change};
     playback.current.set(id, next);
     setLevels(previous => ({...previous, [id]: next}));
-    for (const {owner, element} of remoteElements.current.values()) {
+    for (const [sid, {owner, element}] of remoteElements.current) {
       if (owner !== id) continue;
       if (element instanceof HTMLAudioElement) {
         element.volume = next.volume / 100;
-        element.muted = next.muted;
+        element.muted = deafenRef.current || next.muted;
       } else {
-        element.hidden = !next.video;
+        element.hidden = !next.video || (!!pinned && sid !== pinned);
       }
     }
   }
@@ -109,6 +147,25 @@ export function RoomScreen({
   const [connectionStatus, setConnectionStatus] = useState<'connected' | 'connecting' | 'disconnected'>('connecting');
 
   const token = call?.token;
+  const {held: speakingKey, error: pttError} = usePushToTalk(Boolean(token) && ptt && connectionStatus === 'connected', pttKey);
+  const desiredMic = useRef(false);
+  desiredMic.current = ptt && speakingKey && connectionStatus === 'connected';
+  const pttWasActive = useRef(false);
+
+  useEffect(() => {
+    const local = serviceRef.current?.getLocalParticipant();
+    if (!local || !token) { pttWasActive.current = false; return; }
+    if (!ptt && !pttWasActive.current) return;
+    pttWasActive.current = ptt;
+    let active = true;
+    const service = serviceRef.current;
+    micQueue.current = micQueue.current.catch(() => undefined).then(async () => {
+      if (serviceRef.current !== service) return;
+      await local.setMicrophoneEnabled(desiredMic.current);
+      if (active) setMic(local.isMicrophoneEnabled);
+    }).catch(() => { if (active) setMediaError('Не удалось переключить микрофон'); });
+    return () => {active = false;};
+  }, [ptt, speakingKey, token, connectionStatus]);
   const roomUrl = call?.url;
 
   useEffect(() => {
@@ -116,6 +173,10 @@ export function RoomScreen({
     let mounted = true;
     setConnectionStatus('connecting');
     setConnectionDetail('');
+    setScreens([]);
+    setPinned(null);
+    deafenRef.current = false;
+    setDeafened(false);
     const service = new LiveKitService();
     serviceRef.current = service;
     const elements = new Map<string, HTMLMediaElement>();
@@ -146,22 +207,36 @@ export function RoomScreen({
       onTrackPublished: (track, publication, participant) => {
         if (!mounted || !mediaContainer.current || elements.has(publication.trackSid)) return;
         const element = track.attach();
-        if (track.kind === 'video') element.className = 'mx-auto max-h-80 w-auto max-w-full rounded-lg object-contain';
+        if (track.kind === 'video') {
+          element.className = 'mx-auto max-h-80 w-auto max-w-full rounded-lg object-contain';
+          if (lowRef.current) publication.setVideoQuality(VideoQuality.LOW);
+          if (publication.source === Track.Source.ScreenShare) {
+            setScreens(current => [...current, {id: publication.trackSid, name: participant.name || participant.identity}]);
+          }
+        }
+        if (element instanceof HTMLAudioElement) element.muted = deafenRef.current;
         const options = playback.current.get(participant.identity);
         if (options) {
           if (element instanceof HTMLAudioElement) {
             element.volume = options.volume / 100;
-            element.muted = options.muted;
+            element.muted = deafenRef.current || options.muted;
           } else {
             element.hidden = !options.video;
           }
         }
-        remoteElements.current.set(publication.trackSid, {owner: participant.identity, element});
+        if (element instanceof HTMLVideoElement && pinRef.current && pinRef.current !== publication.trackSid) element.hidden = true;
+        remoteElements.current.set(publication.trackSid, {owner: participant.identity, element, track});
         elements.set(publication.trackSid, element);
         mediaContainer.current.appendChild(element);
       },
       onTrackUnpublished: (publication) => {
+        const removed = remoteElements.current.get(publication.trackSid);
+        if (removed) removed.track.detach(removed.element);
         elements.get(publication.trackSid)?.remove();
+        if (mounted && publication.source === Track.Source.ScreenShare) {
+          setScreens(current => current.filter(screen => screen.id !== publication.trackSid));
+          setPinned(current => current === publication.trackSid ? null : current);
+        }
         elements.delete(publication.trackSid);
         remoteElements.current.delete(publication.trackSid);
       },
@@ -193,7 +268,7 @@ export function RoomScreen({
     return () => {
       mounted = false;
       serviceRef.current = null;
-      for (const element of elements.values()) element.remove();
+      for (const {track, element} of remoteElements.current.values()) { track.detach(element); element.remove(); }
       elements.clear();
       remoteElements.current.clear();
       void service.disconnect();
@@ -217,6 +292,8 @@ export function RoomScreen({
   async function toggleDevice(source: 'microphone' | 'camera') {
     const local = getRoom().localParticipant;
     if (source === 'microphone') {
+      await micQueue.current.catch(() => undefined);
+      if (ptt) return;
       await local.setMicrophoneEnabled(!local.isMicrophoneEnabled);
       setMic(local.isMicrophoneEnabled);
     } else {
@@ -243,7 +320,8 @@ export function RoomScreen({
         clearShare();
         return;
       }
-      const publication = await local.setScreenShareEnabled(true, { audio: shareAudio });
+      const publication = await local.setScreenShareEnabled(true, { audio: shareAudio,
+        resolution: lowRef.current ? {width: 960, height: 540, frameRate: 15} : undefined });
       const videoTrack = publication?.track;
       if (!videoTrack) throw new Error('Экран не был захвачен');
       const audioTrack = local.getTrackPublication(Track.Source.ScreenShareAudio);
@@ -430,6 +508,20 @@ export function RoomScreen({
               {connectionStatus === 'connected' ? 'Подключено' : connectionStatus === 'connecting' ? 'Подключение…' : 'Нет соединения'}
             </p>}
             <CallDiagnostics room={serviceRef.current?.getRoom() ?? null} status={connectionStatus} reason={connectionDetail} />
+            {screens.length > 0 && <div className="my-3 flex flex-wrap justify-center gap-2" aria-label="Демонстрации">
+              {screens.map(screen => <div key={screen.id} className="rounded bg-[#192334] px-3 py-2 text-sm">
+                <button type="button" aria-pressed={pinned === screen.id}
+                  onClick={() => setPinned(current => current === screen.id ? null : screen.id)}>
+                  {pinned === screen.id ? 'Открепить' : 'Закрепить'} · {profiles[remoteElements.current.get(screen.id)?.owner ?? '']?.username ?? screen.name}
+                </button>
+                <button className="ml-2" type="button" onClick={() => void mediaAction(async () => {
+                  const media = remoteElements.current.get(screen.id)?.element;
+                  if (!media?.requestFullscreen) throw new Error('Полноэкранный просмотр здесь недоступен');
+                  setPinned(screen.id);
+                  await media.requestFullscreen();
+                })}>На весь экран</button>
+              </div>)}
+            </div>}
             <div ref={mediaContainer} className={compact ? 'grid grid-cols-1 gap-2' : undefined} />
             {sharePreview && <figure className="mx-auto my-3 max-w-xl">
               <video ref={previewVideo} autoPlay muted playsInline className="max-h-64 w-full rounded-lg bg-black object-contain" />
@@ -463,8 +555,11 @@ export function RoomScreen({
           (compact ? 'max-h-[52dvh] overflow-y-auto bg-[#151B26] px-3 py-2' : 'p-4')}>
           <div className={compact ? 'grid grid-cols-3 gap-1.5' : 'flex flex-wrap gap-3'}>
             <button type="button" aria-pressed={mic} className={compact ? 'echo-call-button' : undefined}
-              disabled={connectionStatus !== 'connected'} onClick={() => void mediaAction(() => toggleDevice('microphone'))}>
+              disabled={connectionStatus !== 'connected' || ptt} onClick={() => void mediaAction(() => toggleDevice('microphone'))}>
               Микрофон <span>{mic ? 'вкл' : 'выкл'}</span>
+            </button>
+            <button type="button" aria-pressed={deafened} onClick={toggleDeafen}>
+              {deafened ? 'Включить звук звонка' : 'Не слышать звонок'}
             </button>
             <button type="button" aria-pressed={camera} className={compact ? 'echo-call-button' : undefined}
               disabled={connectionStatus !== 'connected'} onClick={() => void mediaAction(() => toggleDevice('camera'))}>
@@ -480,6 +575,20 @@ export function RoomScreen({
               {testDeviceButton}
             </>}
           </div>
+          <details className="rounded-lg bg-[#1D2535] px-3 py-1 text-sm">
+            <summary>Управление звуком и сетью</summary>
+            <label className="block"><input type="checkbox" checked={ptt} onChange={event => {
+              setPtt(event.target.checked);
+              localStorage.setItem('echo-ptt-enabled', String(event.target.checked));
+            }} /> Push-to-Talk</label>
+            {ptt && <label className="block">Клавиша <select value={pttKey} onChange={event => {
+              setPttKey(event.target.value);
+              localStorage.setItem('echo-ptt-key', event.target.value);
+            }}>{pttKeys.map(key => <option key={key.code} value={key.code}>{key.label}</option>)}</select></label>}
+            {pttError && <p role="alert">{pttError}</p>}
+            <label className="block"><input type="checkbox" checked={lowBandwidth}
+              onChange={event => changeBandwidth(event.target.checked)} /> Режим слабой сети</label>
+          </details>
           {compact ? <details className="rounded-lg bg-[#1D2535] px-3">
             <summary className="cursor-pointer">Устройства{displayCaptureAvailable ? ' и показ экрана' : ''}</summary>
             <div className="space-y-2 pb-2">

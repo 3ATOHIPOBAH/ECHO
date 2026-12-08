@@ -269,20 +269,25 @@ pub struct ChannelUnread {
     name: String,
     unread: i64,
     mentions: i64,
+    notifications: i64,
+    notification_message_id: Option<i64>,
 }
 
 pub async fn unread(
     State(state): State<Arc<AppState>>, user: AuthUser,
 ) -> Result<Json<Vec<ChannelUnread>>, AppError> {
     let channels = sqlx::query_as::<_, ChannelUnread>(
-        "SELECT r.id, r.name, count(m.id) AS unread, count(cm.message_id) AS mentions
+        "SELECT r.id, r.name, count(m.id) AS unread, count(cm.message_id) AS mentions,
+         CASE n.mode WHEN 'off' THEN 0 WHEN 'all' THEN count(m.id) ELSE count(cm.message_id) END AS notifications,
+         CASE n.mode WHEN 'off' THEN NULL WHEN 'all' THEN max(m.id) ELSE max(cm.message_id) END AS notification_message_id
          FROM participants p JOIN rooms r ON r.id = p.room_id
          LEFT JOIN channel_reads cr ON cr.room_id = r.id AND cr.user_id = p.user_id
          JOIN room_messages m ON m.room_id = r.id AND m.id > coalesce(cr.last_message_id, 0)
            AND m.user_id != p.user_id
+         LEFT JOIN channel_notification_settings n ON n.room_id=r.id AND n.user_id=p.user_id
          LEFT JOIN channel_mentions cm ON cm.message_id = m.id AND cm.user_id = p.user_id
          WHERE p.user_id = ? AND p.is_banned = 0 AND r.is_active = 1 AND r.is_permanent = 1
-         GROUP BY r.id, r.name ORDER BY max(m.id) DESC"
+         GROUP BY r.id, r.name, n.mode ORDER BY max(m.id) DESC"
     ).bind(user.id).fetch_all(&state.db).await?;
     Ok(Json(channels))
 }
@@ -320,4 +325,126 @@ mod mention_tests {
         assert!(mentions("Привет, @Два слова!", "Два слова"));
         assert!(!mentions("mail@тест.example @тест2 @тест-other", "тест"));
     }
+}
+
+async fn require_owner(db: &SqlitePool, room: &str, user: &str) -> Result<(), AppError> {
+    let owner: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM rooms WHERE id=? AND owner_id=? AND is_active=1 AND is_permanent=1)"
+    ).bind(room).bind(user).fetch_one(db).await?;
+    if !owner { return Err(AppError::Forbidden); }
+    Ok(())
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct ChannelLink { token: String, expires_at: i64, approval_required: bool }
+
+#[derive(Serialize, sqlx::FromRow)]
+struct JoinRequest { user_id: String, username: String }
+
+pub async fn access(
+    State(state): State<Arc<AppState>>, user: AuthUser, Path(room): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    require_owner(&state.db, &room, &user.id).await?;
+    let code_enabled: bool = sqlx::query_scalar("SELECT code_enabled FROM rooms WHERE id=?")
+        .bind(&room).fetch_one(&state.db).await?;
+    let link: Option<ChannelLink> = sqlx::query_as(
+        "SELECT token, expires_at, approval_required FROM channel_links WHERE room_id=? AND expires_at>unixepoch()"
+    ).bind(&room).fetch_optional(&state.db).await?;
+    let requests: Vec<JoinRequest> = sqlx::query_as(
+        "SELECT q.user_id,u.username FROM channel_join_requests q JOIN users u ON u.id=q.user_id
+         JOIN channel_links l ON l.room_id=q.room_id AND l.token=q.token
+         WHERE q.room_id=? AND l.expires_at>unixepoch() ORDER BY u.username"
+    ).bind(&room).fetch_all(&state.db).await?;
+    Ok(Json(serde_json::json!({ "code_enabled": code_enabled, "link": link, "requests": requests })))
+}
+
+#[derive(Deserialize)]
+pub struct AccessInput { code_enabled: bool }
+pub async fn set_access(
+    State(state): State<Arc<AppState>>, user: AuthUser, Path(room): Path<String>,
+    Json(input): Json<AccessInput>,
+) -> Result<StatusCode, AppError> {
+    require_owner(&state.db, &room, &user.id).await?;
+    sqlx::query("UPDATE rooms SET code_enabled=? WHERE id=? AND owner_id=?")
+        .bind(input.code_enabled).bind(room).bind(user.id).execute(&state.db).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct LinkInput { hours: i64, approval_required: bool }
+pub async fn create_link(
+    State(state): State<Arc<AppState>>, user: AuthUser, Path(room): Path<String>,
+    Json(input): Json<LinkInput>,
+) -> Result<StatusCode, AppError> {
+    require_owner(&state.db, &room, &user.id).await?;
+    if !(1..=168).contains(&input.hours) { return Err(AppError::Validation("Срок ссылки от 1 часа до 7 дней".into())); }
+    let mut tx = state.db.begin().await?;
+    sqlx::query("DELETE FROM channel_join_requests WHERE room_id=?").bind(&room).execute(&mut *tx).await?;
+    sqlx::query(
+        "INSERT INTO channel_links (room_id,token,expires_at,approval_required) VALUES (?,?,unixepoch()+?,?)
+         ON CONFLICT(room_id) DO UPDATE SET token=excluded.token,expires_at=excluded.expires_at,
+             approval_required=excluded.approval_required"
+    ).bind(room).bind(uuid::Uuid::new_v4().to_string()).bind(input.hours*3600)
+        .bind(input.approval_required).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn revoke_link(
+    State(state): State<Arc<AppState>>, user: AuthUser, Path(room): Path<String>,
+) -> Result<StatusCode, AppError> {
+    require_owner(&state.db, &room, &user.id).await?;
+    let mut tx = state.db.begin().await?;
+    sqlx::query("DELETE FROM channel_join_requests WHERE room_id=?").bind(&room).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM channel_links WHERE room_id=?").bind(room).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct RequestDecision { approved: bool }
+pub async fn respond_request(
+    State(state): State<Arc<AppState>>, owner: AuthUser, Path((room,user)): Path<(String,String)>,
+    Json(input): Json<RequestDecision>,
+) -> Result<StatusCode, AppError> {
+    require_owner(&state.db, &room, &owner.id).await?;
+    let mut tx = state.db.begin().await?;
+    let result = sqlx::query(
+        "DELETE FROM channel_join_requests WHERE room_id=?1 AND user_id=?2 AND EXISTS(
+         SELECT 1 FROM channel_links l WHERE l.room_id=?1 AND l.token=channel_join_requests.token AND l.expires_at>unixepoch())"
+    ).bind(&room).bind(&user).execute(&mut *tx).await?;
+    if result.rows_affected() != 1 { return Err(AppError::RoomNotFound); }
+    if input.approved {
+        sqlx::query("INSERT INTO channel_invitations (room_id,user_id) VALUES (?,?) ON CONFLICT DO NOTHING")
+            .bind(room).bind(user).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct NotificationSetting { mode: String }
+
+pub async fn notification_setting(
+    State(state): State<Arc<AppState>>, user: AuthUser, Path(room): Path<String>,
+) -> Result<Json<NotificationSetting>, AppError> {
+    require_member(&state.db, &room, &user.id).await?;
+    let mode = sqlx::query_scalar("SELECT mode FROM channel_notification_settings WHERE room_id=? AND user_id=?")
+        .bind(room).bind(user.id).fetch_optional(&state.db).await?.unwrap_or_else(|| "mentions".to_owned());
+    Ok(Json(NotificationSetting { mode }))
+}
+
+pub async fn set_notification_setting(
+    State(state): State<Arc<AppState>>, user: AuthUser, Path(room): Path<String>,
+    Json(input): Json<NotificationSetting>,
+) -> Result<StatusCode, AppError> {
+    require_member(&state.db, &room, &user.id).await?;
+    if !matches!(input.mode.as_str(), "all" | "mentions" | "off") {
+        return Err(AppError::Validation("Неверный режим уведомлений".into()));
+    }
+    sqlx::query(
+        "INSERT INTO channel_notification_settings (room_id,user_id,mode) VALUES (?,?,?)
+         ON CONFLICT(room_id,user_id) DO UPDATE SET mode=excluded.mode"
+    ).bind(room).bind(user.id).bind(input.mode).execute(&state.db).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

@@ -20,6 +20,7 @@ fn main() {
         .init();
 
     tauri::Builder::default()
+        .manage(commands::ptt::PttMonitor::default())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
@@ -40,6 +41,8 @@ fn main() {
             storage::get_settings,
             storage::save_settings,
             storage::get_logs,
+            commands::ptt::start_ptt,
+            commands::ptt::stop_ptt,
             media::init_call,
             media::join_room,
             media::leave_room,

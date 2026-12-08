@@ -17,6 +17,8 @@ export function WelcomeScreen({ onRoom, unread, onSignOut }: {
   const [tab, setTab] = useState<'rooms' | 'friends'>('rooms');
   const [invitations, setInvitations] = useState<ChannelInvitation[]>([]);
   const [channels, setChannels] = useState<RoomInfo[]>([]);
+  const [inviteLink, setInviteLink] = useState(() => new URLSearchParams(location.hash.slice(1)).get('invite') ?? '');
+  const [invitePending, setInvitePending] = useState(false);
   const [friends, setFriends] = useState<Friend[]>([]);
 
   useEffect(() => {
@@ -84,6 +86,24 @@ export function WelcomeScreen({ onRoom, unread, onSignOut }: {
             <button type="button" aria-pressed={tab === 'friends'} onClick={() => {setTab('friends'); setError('');}}>Друзья</button>
           </nav>
           {tab === 'rooms' ? <>
+            <details open={inviteLink ? true : undefined} className="rounded-lg bg-[#192334] p-3">
+              <summary>Приглашение по ссылке</summary>
+              <form className="mt-2 flex flex-wrap gap-2" onSubmit={event => submit(event, async () => {
+                const entered = inviteLink.trim();
+                const token = entered.includes('#invite=')
+                  ? new URLSearchParams(new URL(entered).hash.slice(1)).get('invite') : entered;
+                if (!token) throw new Error('Вставьте ссылку приглашения ECHO');
+                const result = await apiClient.joinChannelLink(token);
+                if ('pending' in result) { setInvitePending(true); return; }
+                if (location.hash.startsWith('#invite=')) history.replaceState(null, '', location.pathname + location.search);
+                onRoom(result);
+              })}>
+                <input aria-label="Ссылка приглашения" className={field} required value={inviteLink}
+                  onChange={event => { setInviteLink(event.target.value); setInvitePending(false); }} />
+                <button type="submit" disabled={busy}>Принять приглашение</button>
+              </form>
+              {invitePending && <p role="status" className="mt-2 text-sm text-[#C8BFED]">Запрос отправлен владельцу канала.</p>}
+            </details>
             <form className="flex gap-2" onSubmit={event => submit(event, async fields => {
               onRoom(await apiClient.enterRoomByCode(String(fields.get('code')).trim().toUpperCase()));
             })}>
