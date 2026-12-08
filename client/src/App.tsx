@@ -4,7 +4,7 @@ import { RoomScreen } from './components/room/RoomScreen';
 import { SettingsScreen } from './components/settings/SettingsScreen';
 import { AccountSettings } from './components/settings/AccountSettings';
 import { DeviceTest } from './components/settings/DeviceTest';
-import { apiClient, ApiError, type RoomConnection, type RoomEntry } from './services/api';
+import { apiClient, ApiError, type RoomConnection, type RoomEntry, type ChannelUnread } from './services/api';
 import { FullscreenButton } from './components/FullscreenButton';
 import { RoomChat } from './components/room/RoomChat';
 import { ChannelSettings } from './components/room/ChannelSettings';
@@ -33,6 +33,32 @@ export function App() {
   const [chatVisible, setChatVisible] = useState(true);
   const [notice, setNotice] = useState('');
   const roomId = connection?.room.id;
+  const [unread, setUnread] = useState<ChannelUnread[]>([]);
+  useEffect(() => {
+    let active = true;
+    let pending = false;
+    async function refresh() {
+      if (!apiClient.isSignedIn()) { setUnread([]); return; }
+      if (pending) return;
+      pending = true;
+      try {
+        const channels = await apiClient.channelUnread();
+        if (active) setUnread(channels);
+      } catch {
+        if (active && !apiClient.isSignedIn()) setUnread([]);
+      } finally { pending = false; }
+    }
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 4000);
+    return () => {active = false; window.clearInterval(timer);};
+  }, []);
+  const chatOpen = compact ? roomView === 'chat' : chatVisible;
+  const unreadHere = unread.find(channel => channel.id === roomId)?.unread ?? 0;
+  const mentions = unread.filter(channel => channel.mentions > 0 && (channel.id !== roomId || !chatOpen));
+  const mentionNotice = <div role="status" className={mentions.length
+    ? 'shrink-0 truncate border-b border-[#443963] bg-[#2F2A4D] px-4 py-2 text-sm text-[#E1D9FF]' : 'sr-only'}>
+    {mentions.length > 0 && mentions.map(channel => `${channel.name} · упоминания и ответы: ${channel.mentions}`).join(' · ')}
+  </div>;
 
   useEffect(() => {
     if (!roomId) return;
@@ -88,6 +114,8 @@ export function App() {
           {!compact && <>
             <button type="button" aria-pressed={chatVisible} onClick={() => setChatVisible(!chatVisible)}>
               {chatVisible ? 'Скрыть чат' : 'Открыть чат'}
+              {!chatVisible && unreadHere > 0 &&
+                <span className="ml-1 rounded bg-[#443963] px-1">{unreadHere}</span>}
             </button>
             <FullscreenButton />
           </>}
@@ -103,6 +131,7 @@ export function App() {
               {joiningCall ? 'Подключение…' : 'Присоединиться к звонку'}
             </button>
           </div>}
+        {mentionNotice}
         {callError && <p role="alert" className="shrink-0 px-4 py-2 text-sm text-red-300">{callError}</p>}
         <div className="relative min-h-0 flex-1">
           <div hidden={compact && roomView === 'chat'}
@@ -126,7 +155,8 @@ export function App() {
           {roomViews.map(({id, label}) => <button key={id} type="button" aria-pressed={roomView === id}
             onClick={() => setRoomView(id)}
             className={'rounded-lg px-2 text-sm font-medium ' +
-              (roomView === id ? 'bg-[#2F2A4D] text-[#E1D9FF]' : 'text-[#A6B0C4]')}>{label}</button>)}
+              (roomView === id ? 'bg-[#2F2A4D] text-[#E1D9FF]' : 'text-[#A6B0C4]')}>{label}{id === 'chat' && !chatOpen && unreadHere > 0 &&
+                <span className="ml-1 rounded bg-[#443963] px-1">{unreadHere}</span>}</button>)}
         </nav>}
         {channelSettings && <ChannelSettings room={room} onClose={() => setChannelSettings(false)}
           onUpdate={updated => setConnection(current => current ? {...current, room: updated} : current)}
@@ -141,6 +171,7 @@ export function App() {
         <span className="font-semibold tracking-widest text-[#B9A6FF]">ECHO</span>
         {!compact && <FullscreenButton />}
       </header>
+      {mentionNotice}
       <div className={'flex min-h-0 flex-1 ' + (compact ? 'flex-col-reverse' : 'flex-row')}>
         <nav aria-label="Основное меню" className={'shrink-0 gap-2 border-[#2B3344] bg-[#151B26] ' +
           (compact ? 'grid grid-cols-2 border-t px-2 py-1' : 'flex w-52 flex-col border-r p-3')}>
@@ -154,7 +185,7 @@ export function App() {
           {settings ? <div className="mx-auto max-w-5xl">
             <AccountSettings /><SettingsScreen />
             <button type="button" className="m-4 rounded-lg bg-[#283247] px-3 py-2" onClick={() => setTestDevices(true)}>Проверка устройств</button>
-          </div> : <WelcomeScreen onRoom={room => {setNotice(''); setCallError(''); setChatVisible(true); setRoomView('chat'); setConnection({room: room.room});}} />}
+          </div> : <WelcomeScreen unread={unread} onSignOut={() => setUnread([])} onRoom={room => {setNotice(''); setCallError(''); setChatVisible(true); setRoomView('chat'); setConnection({room: room.room});}} />}
         </div>
       </div>
       {testDevices && <DeviceTest onClose={() => setTestDevices(false)} />}

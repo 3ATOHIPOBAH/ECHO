@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { LiveKitService, LiveKitConfig, LiveKitEvents } from '../../services/livekit';
 import { apiClient, type PublicProfile, type RoomConnection } from '../../services/api';
 import { Room, Track, TrackEvent } from 'livekit-client';
+import { CallDiagnostics } from './CallDiagnostics';
 import { DeviceTest } from '../settings/DeviceTest';
 
 interface RoomScreenProps {
@@ -104,6 +105,7 @@ export function RoomScreen({
   }, []);
   const mediaContainer = useRef<HTMLDivElement>(null);
   const serviceRef = useRef<LiveKitService | null>(null);
+  const [connectionDetail, setConnectionDetail] = useState('');
   const [connectionStatus, setConnectionStatus] = useState<'connected' | 'connecting' | 'disconnected'>('connecting');
 
   const token = call?.token;
@@ -113,6 +115,7 @@ export function RoomScreen({
     if (!token || !roomUrl) return;
     let mounted = true;
     setConnectionStatus('connecting');
+    setConnectionDetail('');
     const service = new LiveKitService();
     serviceRef.current = service;
     const elements = new Map<string, HTMLMediaElement>();
@@ -171,6 +174,7 @@ export function RoomScreen({
           })));
         }
       },
+      onConnectionDetail: detail => { if (mounted) setConnectionDetail(detail); },
       onConnectionStateChanged: (state) => {
         if (mounted) {
           setConnectionStatus(state === 'connected' || state === 'disconnected' ? state : 'connecting');
@@ -182,6 +186,7 @@ export function RoomScreen({
       console.error('Failed to connect to LiveKit:', error);
       if (mounted) {
         setConnectionStatus('disconnected');
+        setConnectionDetail('Подключение к голосовому серверу не удалось.');
       }
     });
 
@@ -424,6 +429,7 @@ export function RoomScreen({
             {compact && <p role="status" className="mb-3 text-sm text-[#A6B0C4]">
               {connectionStatus === 'connected' ? 'Подключено' : connectionStatus === 'connecting' ? 'Подключение…' : 'Нет соединения'}
             </p>}
+            <CallDiagnostics room={serviceRef.current?.getRoom() ?? null} status={connectionStatus} reason={connectionDetail} />
             <div ref={mediaContainer} className={compact ? 'grid grid-cols-1 gap-2' : undefined} />
             {sharePreview && <figure className="mx-auto my-3 max-w-xl">
               <video ref={previewVideo} autoPlay muted playsInline className="max-h-64 w-full rounded-lg bg-black object-contain" />

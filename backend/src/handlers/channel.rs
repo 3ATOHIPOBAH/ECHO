@@ -132,11 +132,32 @@ pub async fn send(
          RETURNING id",
     ).bind(if body.is_empty() { " " } else { body })
         .bind(chrono::Utc::now().to_rfc3339()).bind(ai_reply).bind(input.reply_to)
-        .bind(room).bind(user.id).fetch_optional(&mut *transaction).await?;
+        .bind(&room).bind(&user.id).fetch_optional(&mut *transaction).await?;
     let id = message.ok_or(AppError::Forbidden)?;
     if let Some((name, bytes)) = attachment {
         sqlx::query("INSERT INTO room_attachments (message_id, name, data) VALUES (?, ?, ?)")
             .bind(id).bind(name).bind(bytes).execute(&mut *transaction).await?;
+    }
+    if body.contains('@') && ai_prompt(body).is_none() {
+        let members: Vec<(String, String)> = sqlx::query_as(
+            "SELECT u.id, u.username FROM participants p JOIN users u ON u.id = p.user_id
+             JOIN rooms r ON r.id = p.room_id
+             WHERE p.room_id = ? AND r.is_permanent = 1 AND p.is_banned = 0 AND u.is_active = 1 AND u.id != ?"
+        ).bind(&room).bind(&user.id).fetch_all(&mut *transaction).await?;
+        for (mentioned, username) in members {
+            if mentions(body, &username) {
+                sqlx::query("INSERT INTO channel_mentions (message_id, user_id) VALUES (?, ?)")
+                    .bind(id).bind(mentioned).execute(&mut *transaction).await?;
+            }
+        }
+    }
+    if let Some(reply_to) = input.reply_to {
+        sqlx::query(
+            "INSERT INTO channel_mentions (message_id, user_id)
+             SELECT ?, original.user_id FROM room_messages original JOIN rooms r ON r.id = original.room_id
+             WHERE original.id = ? AND r.is_permanent = 1 AND original.user_id != ?
+             ON CONFLICT(message_id, user_id) DO NOTHING"
+        ).bind(id).bind(reply_to).bind(&user.id).execute(&mut *transaction).await?;
     }
     transaction.commit().await?;
     Ok(StatusCode::CREATED)
@@ -230,4 +251,73 @@ pub async fn dismiss(
     sqlx::query("DELETE FROM channel_invitations WHERE room_id = ? AND user_id = ?")
         .bind(room).bind(user.id).execute(&state.db).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+fn mentions(body: &str, username: &str) -> bool {
+    let body = body.to_lowercase();
+    let name = username.to_lowercase();
+    let mention = format!("@{name}");
+    let nick_char = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-');
+    body.match_indices(&mention).any(|(start, _)| {
+        !body[..start].chars().next_back().is_some_and(|c| nick_char(c) || c == '@')
+            && !body[start + mention.len()..].chars().next().is_some_and(nick_char)
+    })
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct ChannelUnread {
+    id: String,
+    name: String,
+    unread: i64,
+    mentions: i64,
+}
+
+pub async fn unread(
+    State(state): State<Arc<AppState>>, user: AuthUser,
+) -> Result<Json<Vec<ChannelUnread>>, AppError> {
+    let channels = sqlx::query_as::<_, ChannelUnread>(
+        "SELECT r.id, r.name, count(m.id) AS unread, count(cm.message_id) AS mentions
+         FROM participants p JOIN rooms r ON r.id = p.room_id
+         LEFT JOIN channel_reads cr ON cr.room_id = r.id AND cr.user_id = p.user_id
+         JOIN room_messages m ON m.room_id = r.id AND m.id > coalesce(cr.last_message_id, 0)
+           AND m.user_id != p.user_id
+         LEFT JOIN channel_mentions cm ON cm.message_id = m.id AND cm.user_id = p.user_id
+         WHERE p.user_id = ? AND p.is_banned = 0 AND r.is_active = 1 AND r.is_permanent = 1
+         GROUP BY r.id, r.name ORDER BY max(m.id) DESC"
+    ).bind(user.id).fetch_all(&state.db).await?;
+    Ok(Json(channels))
+}
+
+#[derive(Deserialize)]
+pub struct ReadChannel {
+    message_id: i64,
+}
+
+pub async fn mark_read(
+    State(state): State<Arc<AppState>>, user: AuthUser, Path(room): Path<String>,
+    Json(input): Json<ReadChannel>,
+) -> Result<StatusCode, AppError> {
+    let result = sqlx::query(
+        "INSERT INTO channel_reads (room_id, user_id, last_message_id)
+         SELECT r.id, p.user_id, m.id
+         FROM rooms r JOIN participants p ON p.room_id = r.id
+         JOIN room_messages m ON m.room_id = r.id AND m.id = ?
+         WHERE r.id = ? AND p.user_id = ? AND p.left_at IS NULL AND p.is_banned = 0
+           AND r.is_active = 1 AND r.is_permanent = 1
+         ON CONFLICT(room_id, user_id) DO UPDATE SET last_message_id =
+           max(channel_reads.last_message_id, excluded.last_message_id)"
+    ).bind(input.message_id).bind(room).bind(user.id).execute(&state.db).await?;
+    if result.rows_affected() != 1 { return Err(AppError::Forbidden); }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod mention_tests {
+    use super::mentions;
+
+    #[test]
+    fn recognizes_nicknames_without_matching_email_or_prefix() {
+        assert!(mentions("Привет, @ТЕСТ!", "тест"));
+        assert!(mentions("Привет, @Два слова!", "Два слова"));
+        assert!(!mentions("mail@тест.example @тест2 @тест-other", "тест"));
+    }
 }

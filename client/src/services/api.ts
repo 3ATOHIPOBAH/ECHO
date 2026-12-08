@@ -75,6 +75,8 @@ export function saveServerAddress(input: string) {
   apiClient.clearToken();
 }
 
+export interface ChannelUnread { id: string; name: string; unread: number; mentions: number }
+
 export class ApiError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }
 }
@@ -171,6 +173,18 @@ class ApiClient {
 
   async roomProfiles(roomId: string): Promise<{ participants: PublicProfile[]; voice?: string[] | null }> {
     return (await this.request(`/api/v1/rooms/${encodeURIComponent(roomId)}/profiles`)).json();
+  }
+
+  async channelUnread(): Promise<ChannelUnread[]> {
+    const token = this.token;
+    const channels = await (await this.request('/api/v1/channel-unread')).json();
+    return token === this.token ? channels : [];
+  }
+
+  async markChannelRead(id: string, messageId: number) {
+    await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/read`, {
+      method: 'POST', body: JSON.stringify({message_id: messageId}),
+    });
   }
 
   async roomMessages(id: string, before?: number): Promise<RoomMessage[]> {

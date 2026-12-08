@@ -83,6 +83,7 @@ export function RoomChat({id, channel, visible, accountId}: {
   const [actionError, setActionError] = useState('');
   const viewport = useRef<HTMLDivElement>(null);
   const shouldFollow = useRef(true);
+  const lastRead = useRef(0);
   const newest = messages[messages.length - 1]?.id;
   const askingAi = /^\s*\/ai(?:\s|$)/u.test(draft);
 
@@ -113,6 +114,24 @@ export function RoomChat({id, channel, visible, accountId}: {
     const pane = viewport.current;
     if (visible && pane && shouldFollow.current) pane.scrollTop = pane.scrollHeight;
   }, [newest, visible]);
+
+  useEffect(() => {
+    if (!channel || !visible || !newest) return;
+    let pending = false;
+    async function markVisibleMessages() {
+      if (!newest || newest <= lastRead.current || pending || !shouldFollow.current || document.hidden) return;
+      pending = true;
+      try {
+        await apiClient.markChannelRead(id, newest);
+        lastRead.current = Math.max(lastRead.current, newest);
+      } catch {
+        // Retry on the next poll if the request was interrupted.
+      } finally { pending = false; }
+    }
+    void markVisibleMessages();
+    const timer = window.setInterval(() => void markVisibleMessages(), 2500);
+    return () => window.clearInterval(timer);
+  }, [channel, id, newest, visible]);
 
   useEffect(() => {
     if (highlighted === null) return;
@@ -253,7 +272,7 @@ export function RoomChat({id, channel, visible, accountId}: {
         }} />
       </label>
       <input ref={composer} className="min-w-0 flex-1 rounded-lg bg-[#252E40] px-3 py-2 text-sm" aria-label="Сообщение" enterKeyHint="send"
-        value={draft} disabled={sending} maxLength={2000} placeholder="Сообщение или /ai вопрос" onChange={event => setDraft(event.target.value)} />
+        value={draft} disabled={sending} maxLength={2000} placeholder={channel ? "Сообщение, @ник или /ai вопрос" : "Сообщение или /ai вопрос"} onChange={event => setDraft(event.target.value)} />
       <button className="rounded-lg bg-[#7056C8] px-3 text-sm disabled:opacity-40" disabled={(!draft.trim() && !file) || sending}>Отправить</button>
     </form>
     <dialog ref={dialog} onClose={() => setLink('')} aria-labelledby="echo-link-title"

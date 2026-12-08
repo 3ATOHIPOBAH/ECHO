@@ -1,5 +1,6 @@
 import {
   Room,
+  DisconnectReason,
   LocalParticipant,
   RemoteParticipant,
   RemoteTrackPublication,
@@ -20,6 +21,7 @@ export interface LiveKitEvents {
   onTrackUnpublished: (publication: RemoteTrackPublication, participant: RemoteParticipant) => void;
   onActiveSpeakersChanged: (speakers: readonly { identity: string }[]) => void;
   onConnectionStateChanged: (state: string) => void;
+  onConnectionDetail: (detail: string) => void;
 }
 
 export class LiveKitService {
@@ -59,6 +61,20 @@ export class LiveKitService {
     this.room.on('connectionStateChanged', (state) => {
       this.connected = state === 'connected';
       this.events?.onConnectionStateChanged(state);
+    });
+
+    this.room.on('signalReconnecting', () => events.onConnectionDetail('Восстанавливаем связь с сервером…'));
+    this.room.on('reconnecting', () => events.onConnectionDetail('Восстанавливаем передачу звука и видео…'));
+    this.room.on('reconnected', () => events.onConnectionDetail('Связь восстановлена'));
+    this.room.on('disconnected', (reason) => {
+      if (reason === DisconnectReason.CLIENT_INITIATED) return;
+      const details: Partial<Record<DisconnectReason, string>> = {
+        [DisconnectReason.DUPLICATE_IDENTITY]: 'Этот аккаунт подключился к звонку в другом окне.',
+        [DisconnectReason.SERVER_SHUTDOWN]: 'Сервер завершил работу.',
+        [DisconnectReason.PARTICIPANT_REMOVED]: 'Вас отключили от звонка.',
+      };
+      events.onConnectionDetail(reason === undefined ? 'Соединение прервано' :
+        details[reason] ?? `Соединение прервано (${DisconnectReason[reason] ?? reason})`);
     });
 
     // Подключаемся к комнате

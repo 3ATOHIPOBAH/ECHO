@@ -1,10 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { apiClient, serverAddress, saveServerAddress, usesHostedServer, type Friend, type RoomEntry, type RoomInfo, type ChannelInvitation } from '../../services/api';
+import { apiClient, serverAddress, saveServerAddress, usesHostedServer, type Friend, type RoomEntry, type RoomInfo, type ChannelInvitation, type ChannelUnread } from '../../services/api';
 
 const field = 'w-full min-w-0 rounded-lg border border-[#2E333B] bg-[#1A1D23] px-4 py-3';
 const button = 'rounded-lg bg-[#6C5CE7] px-4 py-3 font-semibold disabled:opacity-50';
 
-export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomEntry) => void }) {
+export function WelcomeScreen({ onRoom, unread, onSignOut }: {
+  onRoom: (room: RoomEntry) => void; unread: ChannelUnread[]; onSignOut: () => void;
+}) {
   const [server, setServer] = useState(serverAddress);
   const [serverReachable, setServerReachable] = useState(false);
   const [signedIn, setSignedIn] = useState(apiClient.isSignedIn());
@@ -120,7 +122,14 @@ export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomEntry) => void })
               {!channels.length && <p className="text-sm text-[#A0A4A8]">Каналов пока нет.</p>}
               {channels.map(channel => <button key={channel.id} type="button" disabled={busy}
                 onClick={() => void run(async () => onRoom(await apiClient.enterRoom(channel.id)))}
-                className="block w-full rounded-lg bg-[#1A1D23] px-4 py-2 text-left">{channel.name}</button>)}
+                className="flex w-full items-center gap-2 rounded-lg bg-[#1A1D23] px-4 py-2 text-left">
+                <span className="min-w-0 flex-1 truncate">{channel.name}</span>
+                {unread.filter(entry => entry.id === channel.id).map(entry => <span key={entry.id}
+                  className="shrink-0 rounded bg-[#443963] px-2 text-sm text-white">
+                  <span aria-label={`Непрочитанных: ${entry.unread}`}>{entry.unread}</span>
+                  {entry.mentions > 0 && <span className="ml-1 text-[#FFC8DE]" aria-label={`Упоминаний и ответов: ${entry.mentions}`}>@{entry.mentions}</span>}
+                </span>)}
+              </button>)}
             </section>
           </> : <section aria-label="Друзья" className="space-y-3">
             <form className="flex gap-2" onSubmit={event => submit(event, async fields => {
@@ -143,6 +152,7 @@ export function WelcomeScreen({ onRoom }: { onRoom: (room: RoomEntry) => void })
           </section>}
           <button type="button" disabled={busy} onClick={() => {
             apiClient.clearToken();
+            onSignOut();
             setSignedIn(false);
             setRegistering(false);
             setChannels([]);
