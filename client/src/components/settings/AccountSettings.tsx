@@ -12,6 +12,7 @@ export function AccountSettings({onProfileSaved}: {onProfileSaved: () => void}) 
   const [tagColor, setTagColor] = useState(defaultTagColor);
   const [annual, setAnnual] = useState<{text?: string | null; color?: string | null}>({});
   const [badge, setBadge] = useState<string | null>(null);
+  const [discoveries, setDiscoveries] = useState<number>();
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -19,10 +20,11 @@ export function AccountSettings({onProfileSaved}: {onProfileSaved: () => void}) 
   useEffect(() => {
     if (!apiClient.isSignedIn()) return;
     let active = true;
-    apiClient.accountProfile().then(({user, email}) => {
+    apiClient.accountProfile().then(({user, email, discoveries}) => {
       if (!active) return;
       setUsername(user.username);
       setEmail(email);
+      setDiscoveries(discoveries);
       setAvatar(user.avatar);
       setNicknameColor(user.nickname_color ?? null);
       setTagText(user.tag_text ?? '');
@@ -49,7 +51,8 @@ export function AccountSettings({onProfileSaved}: {onProfileSaved: () => void}) 
     setBusy(true);
     setMessage('');
     try {
-      const {user} = await apiClient.updateProfile(username.trim(), avatar, nicknameColor, tagText.trim(), tagColor);
+      const {user, discoveries} = await apiClient.updateProfile(username.trim(), avatar, nicknameColor, tagText.trim(), tagColor);
+      setDiscoveries(discoveries);
       setUsername(user.username);
       setAvatar(user.avatar);
       setNicknameColor(user.nickname_color ?? null);
@@ -63,11 +66,11 @@ export function AccountSettings({onProfileSaved}: {onProfileSaved: () => void}) 
     finally { setBusy(false); }
   }
 
-  return <section className="m-4 max-w-md space-y-3 rounded-xl bg-[#1A1D23] p-4">
+  return <section className="echo-glass-settings w-full max-w-xl space-y-4 p-5">
     <h2 className="text-xl font-semibold">Аккаунт</h2>
     {!apiClient.isSignedIn() && <p>Войди в ECHO, чтобы изменить профиль.</p>}
     {ready && <form className="space-y-3" onSubmit={event => void save(event)}>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         {avatar ? <img src={avatar} alt="Ваш аватар" className="h-16 w-16 rounded-full object-cover" /> :
           <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[#6C5CE7] text-2xl">{username.charAt(0).toUpperCase()}</span>}
         <label className="min-w-0 flex-1 text-sm">Аватар
@@ -110,7 +113,8 @@ export function AccountSettings({onProfileSaved}: {onProfileSaved: () => void}) 
         </div>
       </fieldset>
       <p className="break-all text-sm text-[#A0A4A8]">{email}</p>
-      <button className="rounded-lg bg-[#6C5CE7] px-4 py-2" disabled={busy}>Сохранить</button>
+      {discoveries !== undefined && <p className="text-sm text-[#d8cff7]">Найдено пасхалок <strong className="ml-1 tabular-nums">{discoveries}</strong></p>}
+      <button type="submit" disabled={busy}>Сохранить</button>
     </form>}
     {message && <p role="status">{message}</p>}
   </section>;

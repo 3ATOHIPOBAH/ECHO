@@ -35,6 +35,7 @@ pub struct ProfileUpdate {
 pub struct Me {
     user: Profile,
     email: String,
+    discoveries: usize,
 }
 
 pub async fn me(State(state): State<Arc<AppState>>, user: AuthUser) -> Result<Json<Me>, AppError> {
@@ -42,7 +43,8 @@ pub async fn me(State(state): State<Arc<AppState>>, user: AuthUser) -> Result<Js
         (SELECT label FROM annual_badges WHERE user_id = users.id) AS annual_badge,
         (SELECT color FROM annual_badge_palette WHERE slot = 1) AS annual_badge_color FROM users WHERE id = ?")
         .bind(&user.id).fetch_one(&state.db).await?;
-    Ok(Json(Me { user: profile, email: user.email }))
+    let discoveries = super::channel::discovery_count(&state.db, &user.id).await?;
+    Ok(Json(Me { user: profile, email: user.email, discoveries }))
 }
 
 pub async fn update(
@@ -99,7 +101,8 @@ pub async fn update(
         }
         other => other?,
     };
-    Ok(Json(Me { user: profile, email: user.email }))
+    let discoveries = super::channel::discovery_count(&state.db, &user.id).await?;
+    Ok(Json(Me { user: profile, email: user.email, discoveries }))
 }
 
 pub async fn participants(

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { apiClient, serverAddress, type ChannelAccess, type RoomInfo } from '../../services/api';
+import { Toggle } from '../settings/Toggle';
 import { prepareAvatar } from '../../services/avatar';
 
 const field = 'w-full rounded-lg bg-[#283247] px-3 py-2 text-sm';
@@ -53,8 +54,8 @@ export function ChannelSettings({room, onClose, onUpdate, onDelete}: {
   return <div role="dialog" aria-modal="true" aria-label="Настройки канала"
     onKeyDown={event => { if (event.key === 'Escape' && !busy) onClose(); }}
     className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4">
-    <section className="max-h-full w-full max-w-md space-y-4 overflow-auto rounded-xl border border-[#354157] bg-[#192334] p-5">
-      <header className="flex items-center justify-between gap-3">
+    <section className="echo-glass-settings max-h-full w-full max-w-md space-y-4 overflow-auto p-5">
+      <header className="echo-settings-header">
         <h2 className="text-lg font-semibold">Настройки канала</h2>
         <button type="button" onClick={onClose} disabled={busy}>Закрыть</button>
       </header>
@@ -72,7 +73,7 @@ export function ChannelSettings({room, onClose, onUpdate, onDelete}: {
           <textarea className={field} rows={3} maxLength={160} value={description}
             onChange={event => setDescription(event.target.value)} />
         </label>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {avatar && <img className="h-12 w-12 rounded-full object-cover" src={avatar} alt="" />}
           <label className="min-w-0 flex-1 text-sm">Аватар канала
             <input type="file" className={field} accept="image/png,image/jpeg,image/webp" disabled={busy}
@@ -84,9 +85,9 @@ export function ChannelSettings({room, onClose, onUpdate, onDelete}: {
           </label>
           {avatar && <button type="button" disabled={busy} onClick={() => setAvatar('')}>Убрать</button>}
         </div>
-        <label className="block text-sm"><input type="checkbox" checked={listed} onChange={event => setListed(event.target.checked)} /> Показывать всем в списке каналов</label>
+        <Toggle label="Показывать всем в списке каналов" checked={listed} onChange={event => setListed(event.target.checked)} />
         <p className="text-xs text-[#A6B0C4]">Скрытый канал открывается по коду или приглашению.</p>
-        <button disabled={busy} className="rounded-lg bg-[#7056C8] px-3 py-2 text-sm">Сохранить</button>
+        <button type="submit" disabled={busy} className="rounded-lg bg-[#7056C8] px-3 py-2 text-sm">Сохранить</button>
       </form>
       <form className="space-y-2 border-t border-[#354157] pt-3" onSubmit={event => submit(event, async () => {
         await apiClient.inviteToChannel(room.id, username.trim());
@@ -96,24 +97,21 @@ export function ChannelSettings({room, onClose, onUpdate, onDelete}: {
         <label className="block text-sm">Пригласить по нику
           <input className={field} required maxLength={100} value={username} onChange={event => setUsername(event.target.value)} />
         </label>
-        <button disabled={busy} className="rounded-lg bg-[#283247] px-3 py-2 text-sm">Пригласить</button>
+        <button type="submit" disabled={busy} className="rounded-lg bg-[#283247] px-3 py-2 text-sm">Пригласить</button>
       </form>
       {access && <section aria-label="Доступ к каналу" className="space-y-2 border-t border-[#354157] pt-3">
-        <label className="block text-sm">
-          <input type="checkbox" checked={access.code_enabled} disabled={busy}
+        <Toggle label="Вход новых участников по коду" checked={access.code_enabled} disabled={busy}
             onChange={event => {
               const enabled = event.target.checked;
               void run(() => updateAccess(() => apiClient.setCodeAccess(room.id, enabled)));
-            }} /> Вход новых участников по коду
-        </label>
+            }} />
         <p className="text-xs text-[#A6B0C4]">Участники канала сохраняют доступ после отключения кода.</p>
         <label className="block text-sm">Срок ссылки
           <select className={field} value={hours} onChange={event => setHours(Number(event.target.value))}>
             <option value={1}>1 час</option><option value={24}>24 часа</option><option value={168}>7 дней</option>
           </select>
         </label>
-        <label className="block text-sm"><input type="checkbox" checked={approval}
-          onChange={event => setApproval(event.target.checked)} /> Одобрять новых участников</label>
+        <Toggle label="Одобрять новых участников" checked={approval} onChange={event => setApproval(event.target.checked)} />
         <button type="button" disabled={busy}
           onClick={() => void run(() => updateAccess(() => apiClient.createChannelLink(room.id, hours, approval)))}>
           {link ? 'Заменить ссылку' : 'Создать ссылку'}
@@ -136,12 +134,12 @@ export function ChannelSettings({room, onClose, onUpdate, onDelete}: {
       </section>}
       {confirm ? <div className="space-y-2">
         <p className="text-sm">Удалить канал «{room.name}»? Участники потеряют доступ к каналу и его чату.</p>
-        <button type="button" disabled={busy} className="mr-3 text-red-300" onClick={() => void run(async () => {
+        <button type="button" disabled={busy} className="echo-settings-danger mr-3" onClick={() => void run(async () => {
           await apiClient.deleteRoom(room.id);
           onDelete();
         })}>Подтвердить удаление</button>
         <button type="button" disabled={busy} onClick={() => setConfirm(false)}>Отмена</button>
-      </div> : <button type="button" disabled={busy} className="text-sm text-red-300" onClick={() => setConfirm(true)}>Удалить канал</button>}
+      </div> : <button type="button" disabled={busy} className="echo-settings-danger text-sm" onClick={() => setConfirm(true)}>Удалить канал</button>}
       {status && <p role="status" className="text-sm text-green-300">{status}</p>}
       {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
     </section>

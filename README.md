@@ -5,7 +5,7 @@ ECHO — голосовые комнаты, чат, демонстрация э�
 ## Подключение без Radmin VPN
 
 - **В браузере** — откройте [ECHO](https://185.230.53.62/).
-- **В Windows** — скачайте [ECHO-x64-setup.exe](https://github.com/3ATOHIPOBAH/ECHO/releases/download/v1.0.0/ECHO-x64-setup.exe), установите и запустите приложение. Адрес сервера уже указан. [Страница релиза ECHO 1.0](https://github.com/3ATOHIPOBAH/ECHO/releases/tag/v1.0.0)
+- **В Windows** — скачайте [ECHO-x64-setup.exe](https://github.com/3ATOHIPOBAH/ECHO/releases/download/v1.0.1/ECHO-x64-setup.exe), установите и запустите приложение. Адрес сервера уже указан. [Страница релиза ECHO 1.0.1](https://github.com/3ATOHIPOBAH/ECHO/releases/tag/v1.0.1)
 
 1. Войдите в свой аккаунт. Если аккаунта ещё нет, нажмите **«Создать аккаунт»** и укажите почту, ник и пароль.
 2. Создайте комнату или введите шестизначный код. Сразу откроется чат. Для голоса нажмите **«Присоединиться к звонку»**.

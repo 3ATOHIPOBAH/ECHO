@@ -14,12 +14,19 @@ const qualityLabel = {
   [ConnectionQuality.Lost]: 'Потеряно',
   [ConnectionQuality.Unknown]: 'Нет данных',
 };
+const qualityTone = {
+  [ConnectionQuality.Excellent]: 'green',
+  [ConnectionQuality.Good]: 'yellow',
+  [ConnectionQuality.Poor]: 'red',
+  [ConnectionQuality.Lost]: 'red',
+  [ConnectionQuality.Unknown]: 'neutral',
+};
 
 export function CallDiagnostics({room, status, reason}: {
   room: Room | null; status: string; reason: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [metrics, setMetrics] = useState<{rtt?: number; loss?: number; quality?: string}>({});
+  const [metrics, setMetrics] = useState<{rtt?: number; loss?: number; quality?: ConnectionQuality}>({});
   useEffect(() => {
     setMetrics({});
     if (!room || status !== 'connected' || !open) return;
@@ -38,7 +45,7 @@ export function CallDiagnostics({room, status, reason}: {
           incoming?.getRTCStatsReport(), outgoing?.getRTCStatsReport(),
         ]);
         if (!active) return;
-        const quality = qualityLabel[room.localParticipant.connectionQuality];
+        const quality = room.localParticipant.connectionQuality;
         let rtt: number | undefined;
         for (const report of [inbound, outbound]) {
           report?.forEach(stat => {
@@ -65,7 +72,7 @@ export function CallDiagnostics({room, status, reason}: {
         previous = current;
         setMetrics({quality, rtt, loss});
       } catch {
-        if (active) setMetrics({quality: qualityLabel[room.localParticipant.connectionQuality]});
+        if (active) setMetrics({quality: room.localParticipant.connectionQuality});
       } finally { pending = false; }
     }
     void update();
@@ -73,14 +80,18 @@ export function CallDiagnostics({room, status, reason}: {
     return () => {active = false; window.clearInterval(timer);};
   }, [room, status, open]);
 
+  const ping = metrics.rtt === undefined ? undefined : Math.round(metrics.rtt);
+  const pingTone = ping === undefined ? 'neutral' : ping <= 69 ? 'green' : ping <= 169 ? 'yellow' : 'red';
+  const quality = metrics.quality ?? ConnectionQuality.Unknown;
+
   return <details onToggle={event => setOpen(event.currentTarget.open)}
-    className="mx-auto my-3 max-w-lg rounded-lg bg-[#192334] px-3 py-2 text-left text-sm">
+    className="rounded-2xl border border-[#d5ccff29] bg-[#10172b88] px-3 py-2 text-left text-sm">
     <summary className="cursor-pointer">Диагностика звонка</summary>
     {open && <div className="mt-2 space-y-1">
       <p role="status">{reason || (status === 'connected' ? 'Подключено' : status === 'connecting' ? 'Подключение…' : 'Нет соединения')}</p>
-      <dl className="grid grid-cols-2 gap-1">
-        <dt>Качество связи</dt><dd>{metrics.quality ?? 'Нет данных'}</dd>
-        <dt>Задержка (RTT)</dt><dd>{metrics.rtt === undefined ? 'Нет данных' : `${Math.round(metrics.rtt)} мс`}</dd>
+      <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2">
+        <dt>Качество связи</dt><dd className="echo-metric font-semibold" data-tone={qualityTone[quality]}>{qualityLabel[quality]}</dd>
+        <dt>Задержка (RTT)</dt><dd className="echo-metric font-semibold tabular-nums" data-tone={pingTone}>{ping === undefined ? 'Нет данных' : `${ping} мс`}</dd>
         <dt>Потеря входящих аудиопакетов</dt><dd>{metrics.loss === undefined ? 'Нет данных' : `${metrics.loss.toFixed(1)}%`}</dd>
       </dl>
       {status === 'connected' && metrics.loss === undefined &&

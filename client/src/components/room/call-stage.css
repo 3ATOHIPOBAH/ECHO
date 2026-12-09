@@ -1,9 +1,4 @@
-.echo-call-stage {
-  background:
-    radial-gradient(ellipse at 70% 8%, #49377a55, transparent 56%),
-    radial-gradient(ellipse at 5% 90%, #27397044, transparent 56%),
-    #101622;
-}
+.echo-call-dock { background: #161d2ecf; backdrop-filter: blur(14px); }
 
 .echo-call-tiles {
   display: grid;

@@ -207,6 +207,23 @@ fn command_key(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
 }
 
+pub(super) async fn discovery_count(db: &SqlitePool, user_id: &str) -> Result<usize, AppError> {
+    let replies = sqlx::query_as::<_, (String, String)>(
+        "SELECT body, ai_reply FROM room_messages WHERE user_id = ? AND ai_reply IS NOT NULL",
+    ).bind(user_id).fetch_all(db).await?;
+    let mut found = std::collections::HashSet::new();
+    for (body, reply) in replies {
+        let Some(prompt) = ai_prompt(&body) else { continue; };
+        if crate::services::price_quote::requested(Some(prompt)) &&
+            (reply.contains(" USD · CoinPaprika, ") || reply.starts_with("Котировка временно недоступна.")) {
+            found.insert(command_key(prompt));
+        } else if configured_reply(Some(prompt)).is_some_and(|expected| expected == &reply) {
+            found.insert(command_key(prompt));
+        }
+    }
+    Ok(found.len())
+}
+
 fn annual_badge_for(prompt: Option<&str>) -> Option<String> {
     let trigger = std::env::var("ECHO_ANNUAL_TRIGGER").ok()?;
     if trigger.trim().is_empty() || command_key(prompt?) != command_key(&trigger) { return None; }

@@ -297,7 +297,7 @@ export function App() {
         </nav>
         <div className="min-w-0 flex-1 overflow-y-auto">
           {notice && <p role="status" className="px-4 pt-3 text-sm text-[#C8BFED]">{notice}</p>}
-          {settings ? <div className="mx-auto max-w-5xl">
+          {settings ? <div className="echo-settings-scene flex min-h-full flex-col items-center gap-4 p-4 sm:p-8">
             <AccountSettings onProfileSaved={refreshSavedAccounts} /><SettingsScreen />
             <button type="button" className="m-4 rounded-lg bg-[#283247] px-3 py-2" onClick={() => setTestDevices(true)}>Проверка устройств</button>
           </div> : <WelcomeScreen key={accountRevision} unread={unread} onSessionChange={onSessionChange}

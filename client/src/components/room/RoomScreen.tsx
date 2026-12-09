@@ -6,6 +6,7 @@ import { Room, Track, TrackEvent, VideoQuality } from 'livekit-client';
 import { pttKeys, usePushToTalk } from '../../hooks/usePushToTalk';
 import { CallDiagnostics } from './CallDiagnostics';
 import { DeviceTest } from '../settings/DeviceTest';
+import { Toggle } from '../settings/Toggle';
 import { CallIcon } from './CallIcon';
 import './call-stage.css';
 
@@ -496,7 +497,7 @@ export function RoomScreen({
         </div>
       </div>
       {!call ? <div className={compact && showPeople ? 'hidden' : 'min-h-0 flex-1'}>{idleCall}</div> :
-      <div className={'echo-call-stage flex min-w-0 flex-col ' + (compact && showPeople ? 'shrink-0' : 'min-h-0 flex-1')}>
+      <div className={'echo-settings-scene flex min-w-0 flex-col ' + (compact && showPeople ? 'shrink-0' : 'min-h-0 flex-1')}>
         <div className={compact && showPeople ? 'hidden' : 'min-h-0 flex-1 overflow-y-auto p-4'}>
           <div className="mx-auto w-full max-w-4xl text-center">
             <h2 className="mb-2 text-xl font-bold">{roomName}</h2>
@@ -504,20 +505,20 @@ export function RoomScreen({
               {connectionStatus === 'connected' ? 'Подключено' : connectionStatus === 'connecting' ? 'Подключение…' : 'Нет соединения'}
             </p>
             {screens.length > 0 && <div className="my-3 flex flex-wrap justify-center gap-2" aria-label="Демонстрации">
-              {screens.map(screen => <div key={screen.id} className="rounded bg-[#192334] px-3 py-2 text-sm">
+              {screens.map(screen => <div key={screen.id} className="echo-glass-settings flex max-w-full flex-wrap items-center justify-center gap-2 px-3 py-2 text-sm">
                 <button type="button" aria-pressed={pinned === screen.id}
                   className="echo-call-control" aria-label={pinned === screen.id ? 'Открепить показ' : 'Закрепить показ'}
                   title={pinned === screen.id ? 'Открепить показ' : 'Закрепить показ'}
                   onClick={() => setPinned(current => current === screen.id ? null : screen.id)}>
                   <CallIcon name="pin" />
                 </button>
-                <button className="echo-call-control ml-2" type="button" aria-label="Показ на весь экран" title="Показ на весь экран" onClick={() => void mediaAction(async () => {
+                <button className="echo-call-control" type="button" aria-label="Показ на весь экран" title="Показ на весь экран" onClick={() => void mediaAction(async () => {
                   const media = remoteElements.current.get(screen.id)?.element;
                   if (!media?.requestFullscreen) throw new Error('Полноэкранный просмотр здесь недоступен');
                   setPinned(screen.id);
                   await media.requestFullscreen();
                 })}><CallIcon name="fullscreen" /></button>
-                <span className="ml-2">{profiles[remoteElements.current.get(screen.id)?.owner ?? '']?.username ?? screen.name}</span>
+                <span className="min-w-0 break-words">{profiles[remoteElements.current.get(screen.id)?.owner ?? '']?.username ?? screen.name}</span>
               </div>)}
             </div>}
             <div ref={mediaContainer} className={compact ? 'grid grid-cols-1 gap-2' : undefined} />
@@ -545,7 +546,7 @@ export function RoomScreen({
             </ul>}
           </div>
         </div>
-        <div className="shrink-0 border-t border-[#403a55] bg-[#161d2e] p-3">
+        <div className="echo-call-dock shrink-0 border-t border-[#d5ccff33] p-3">
           <div className="echo-call-toolbar" aria-label="Управление звонком">
             <button type="button" className="echo-call-control" aria-pressed={mic} data-off={!mic}
               aria-label={mic ? 'Выключить микрофон' : 'Включить микрофон'}
@@ -579,9 +580,9 @@ export function RoomScreen({
         </div>
       </div>}
       <dialog ref={settingsDialog} aria-labelledby="echo-call-settings-title" onClose={() => setSettingsOpen(false)}
-        className="max-h-[85dvh] w-[calc(100%-2rem)] max-w-md overflow-auto rounded-2xl border border-[#584976] bg-[#1C2237] p-5 text-white backdrop:bg-black/70">
+        className="echo-glass-settings max-h-[85dvh] w-[calc(100%-2rem)] max-w-md overflow-auto p-5 text-white backdrop:bg-black/50">
         {settingsOpen && <div className="space-y-4">
-          <header className="flex items-center justify-between gap-3">
+          <header className="echo-settings-header">
             <h2 id="echo-call-settings-title" className="text-lg font-semibold">Настройки звонка</h2>
             <button type="button" onClick={() => settingsDialog.current?.close()}>Закрыть</button>
           </header>
@@ -590,21 +591,19 @@ export function RoomScreen({
             settingsDialog.current?.close();
             setTestDevices(true);
           }}>Проверка устройств</button>
-          {displayCaptureAvailable && <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={isScreenSharing ? publishedAudio : shareAudio} disabled={sharePending}
-              onChange={event => void mediaAction(() => toggleShareAudio(event.target.checked))} /> Звук демонстрации
-          </label>}
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ptt} onChange={event => {
+          {displayCaptureAvailable && <Toggle label="Звук демонстрации" checked={isScreenSharing ? publishedAudio : shareAudio} disabled={sharePending}
+              onChange={event => void mediaAction(() => toggleShareAudio(event.target.checked))} />}
+          <Toggle label="Push-to-Talk" checked={ptt} onChange={event => {
             setPtt(event.target.checked);
             localStorage.setItem('echo-ptt-enabled', String(event.target.checked));
-          }} /> Push-to-Talk</label>
+          }} />
           {ptt && <label className="block text-sm">Клавиша <select className="rounded bg-[#283247] p-1" value={pttKey} onChange={event => {
             setPttKey(event.target.value);
             localStorage.setItem('echo-ptt-key', event.target.value);
           }}>{pttKeys.map(key => <option key={key.code} value={key.code}>{key.label}</option>)}</select></label>}
           {pttError && <p role="alert" className="text-sm text-red-300">{pttError}</p>}
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={lowBandwidth}
-            onChange={event => changeBandwidth(event.target.checked)} /> Режим слабой сети</label>
+          <Toggle label="Режим слабой сети" checked={lowBandwidth}
+            onChange={event => changeBandwidth(event.target.checked)} />
           <CallDiagnostics room={serviceRef.current?.getRoom() ?? null} status={connectionStatus} reason={connectionDetail} />
           {mediaError && <p role="alert" className="text-sm text-red-300">{mediaError}</p>}
         </div>}
@@ -616,7 +615,7 @@ export function RoomScreen({
           settingsDialog.current?.showModal();
         }} />}
       <dialog ref={leaveDialog} aria-labelledby="echo-leave-title"
-        className="w-[calc(100%-2rem)] max-w-sm rounded-xl border border-[#354157] bg-[#192334] p-5 text-white backdrop:bg-black/70">
+        className="echo-glass-settings w-[calc(100%-2rem)] max-w-sm p-5 text-white backdrop:bg-black/50">
         <h2 id="echo-leave-title" className="font-semibold">Выйти из звонка?</h2>
         <p className="my-3 text-sm text-[#A6B0C4]">Голос, камера и показ экрана отключатся. Чат комнаты останется доступен.</p>
         <div className="flex flex-wrap justify-end gap-3">

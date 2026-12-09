@@ -266,12 +266,12 @@ class ApiClient {
     await this.request(`/api/v1/friends/${encodeURIComponent(id)}`, {method: accept ? 'POST' : 'DELETE'});
   }
 
-  async accountProfile(token = this.token, origin = serverAddress()): Promise<{ user: PublicProfile; email: string }> {
+  async accountProfile(token = this.token, origin = serverAddress()): Promise<{ user: PublicProfile; email: string; discoveries?: number }> {
     return (await this.request('/api/v1/profile', {signal: AbortSignal.timeout(signInTimeoutMs)}, token, origin)).json();
   }
 
   async updateProfile(username: string, avatar: string | null, nicknameColor: string | null,
-    tagText: string, tagColor: string): Promise<{ user: PublicProfile; email: string }> {
+    tagText: string, tagColor: string): Promise<{ user: PublicProfile; email: string; discoveries?: number }> {
     const origin = serverAddress();
     const result = await (await this.request('/api/v1/profile', {
       method: 'POST', body: JSON.stringify({ username, avatar, nickname_color: nicknameColor ?? '', tag_text: tagText, tag_color: tagColor }),
