@@ -201,15 +201,22 @@ export function WelcomeScreen({ onRoom, unread, onSessionChange, switchingAccoun
                 {showPassword ? 'Скрыть' : 'Показать'}
               </button>
             </div>
-            <label className="echo-home-toggle text-[#C3B9D7]">
-              <input name="remember" type="checkbox" role="switch" />
-              <span aria-hidden="true" /> Сохранить вход
-            </label>
-            <button type="submit" className={button + (webSignIn ? ' echo-sign-in-submit' : '')} disabled={busy || switchingAccount}>{busy || switchingAccount ? 'Подождите…' : registering ? 'Зарегистрироваться' : 'Войти в ECHO'}</button>
+            <div className="echo-sign-in-actions">
+              <label className="echo-home-toggle justify-self-start text-[#C3B9D7]">
+                <input name="remember" type="checkbox" role="switch" />
+                <span aria-hidden="true" /> Сохранить вход
+              </label>
+              <div className="grid gap-3">
+                <button type="submit" className={button + ' echo-sign-in-submit'} disabled={busy || switchingAccount}>
+                  {busy || switchingAccount ? 'Подождите…' : registering ? 'Зарегистрироваться' : 'Войти в ECHO'}
+                </button>
+                <button type="button" className={button + ' echo-sign-in-switch'} disabled={busy || switchingAccount}
+                  onClick={() => {setRegistering(!registering); setShowPassword(false); setError('');}}>
+                  {registering ? 'У меня есть аккаунт' : 'Создать аккаунт'}
+                </button>
+              </div>
+            </div>
           </form>
-          <button type="button" className={webSignIn ? 'echo-sign-in-switch' : undefined} disabled={busy} onClick={() => {setRegistering(!registering); setShowPassword(false); setError('');}}>
-            {registering ? 'У меня есть аккаунт' : 'Создать аккаунт'}
-          </button>
         </>}
         {error && <p role="alert" className="text-sm text-[#FF737F]">{error}</p>}
       </div>

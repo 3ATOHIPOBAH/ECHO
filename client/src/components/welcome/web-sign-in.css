@@ -66,10 +66,11 @@
 .echo-sign-in-card label { display: block; font-size: .875rem; font-weight: 600; }
 .echo-sign-in-card label + * { margin-top: .375rem; }
 .echo-sign-in-card input { background: #101725; border-color: #3e4861; }
-.echo-sign-in-submit { min-height: 44px; width: 100%; }
+.echo-sign-in-actions { display: grid; gap: .75rem; }
+.echo-sign-in-submit, .echo-sign-in-switch { min-height: 44px; width: 100%; }
 .echo-sign-in-submit:hover:not(:disabled) { background: #7969ef; }
-.echo-sign-in-card .echo-sign-in-switch { min-height: 44px; color: #c3b9ff; }
-.echo-sign-in-card .echo-sign-in-switch:hover { text-decoration: underline; }
+.echo-sign-in-actions .echo-sign-in-switch { background: #2f294d; color: #ece5ff; }
+.echo-sign-in-actions .echo-sign-in-switch:hover:not(:disabled) { background: #3d3462; }
 
 @media (max-width: 68rem) {
   .echo-web-sign-in { flex-direction: column; gap: 1rem; }
