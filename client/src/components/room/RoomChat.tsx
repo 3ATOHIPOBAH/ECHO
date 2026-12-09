@@ -1,7 +1,8 @@
 import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { apiClient, type RoomMessage } from '../../services/api';
+import { apiClient, type PublicProfile, type RoomMessage } from '../../services/api';
+import { ChatPhoto, photoType } from './ChatPhoto';
 
 const FILE_LIMIT = 5 * 1024 * 1024;
 
@@ -35,10 +36,12 @@ function merge(messages: RoomMessage[], incoming: RoomMessage[]) {
     .sort((a, b) => a.id - b.id);
 }
 
-export function RoomChat({id, channel, visible, accountId, jump, onNewMessages}: {
+export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, profiles, onOpenProfile}: {
   id: string; channel: boolean; visible: boolean; accountId: string;
   jump: {id: number; sequence: number} | null;
   onNewMessages: (roomId: string, messages: RoomMessage[]) => void;
+  profiles: Record<string, PublicProfile>;
+  onOpenProfile: () => void;
 }) {
   const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [draft, setDraft] = useState('');
@@ -185,6 +188,21 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages}:
     setHighlighted(messageId);
   }
 
+  function mention(username: string) {
+    const input = composer.current;
+    const start = input?.selectionStart ?? draft.length;
+    const end = input?.selectionEnd ?? start;
+    const leadingSpace = start > 0 && !/\s/u.test(draft[start - 1]) ? ' ' : '';
+    const insertion = `${leadingSpace}@${username} `;
+    const next = draft.slice(0, start) + insertion + draft.slice(end);
+    if (next.length > 2000) return;
+    setDraft(next);
+    requestAnimationFrame(() => {
+      input?.focus();
+      input?.setSelectionRange(start + insertion.length, start + insertion.length);
+    });
+  }
+
   async function older() {
     if (loadingOlder || !messages.length) return;
     setLoadingOlder(true);
@@ -232,25 +250,39 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages}:
       {!messages.length && !loadError && <p className="text-sm text-[#A6B0C4]">Пока нет сообщений.</p>}
       {messages.map(message => {
         const mine = Boolean(accountId) && message.user_id === accountId;
+        const profile = message.user_id ? profiles[message.user_id] : undefined;
+        const username = profile?.username ?? message.username;
+        const nameColor = profile ? profile.nickname_color : message.nickname_color;
         const replyId = message.reply_to;
+        const photo = message.attachment_name && photoType(message.attachment_name);
         const quoted = message.reply_body || message.reply_attachment_name || 'Сообщение';
         const quoteClass = 'mt-1 block w-full min-w-0 overflow-hidden rounded border-l-2 border-[#8976D7] bg-[#191A2A] px-2 py-1 text-left text-xs';
         return <div key={message.id} className="space-y-2">
-          <article id={`echo-message-${message.id}`} aria-label={`Сообщение от ${message.username}`}
-            className={'w-fit min-w-28 max-w-[88%] rounded-lg px-3 py-2 ' +
+          <article id={`echo-message-${message.id}`} aria-label={`Сообщение от ${username}`}
+            className={(photo ? 'w-80 ' : 'w-fit ') + 'min-w-28 max-w-[88%] rounded-lg px-3 py-2 ' +
               (mine ? 'ml-auto bg-[#30274A] ' : 'mr-auto bg-[#1D2535] ') +
               (reply?.id === message.id || highlighted === message.id ? 'ring-2 ring-[#B9A6FF]' : '')}>
             <div className="flex flex-wrap items-baseline gap-x-2">
+              {mine ? <button type="button" aria-label="Открыть свой профиль" title="Открыть свой профиль"
+                className="grid h-5 w-5 shrink-0 place-items-center overflow-hidden self-center rounded-full bg-[#4a3c82] text-[10px]"
+                onClick={onOpenProfile}>
+                {profile?.avatar ? <img src={profile.avatar} alt="" className="h-full w-full object-cover" /> : Array.from(username)[0]?.toUpperCase()}
+              </button> : profile?.avatar && <img src={profile.avatar} alt="" className="h-5 w-5 shrink-0 self-center rounded-full object-cover" />}
               <DiscoveryBadge text={message.discovery_badge} /> <ProfileTag text={message.annual_badge} color={message.annual_badge_color} />
-              <strong className="break-all text-xs text-[#DBD2FF]" style={{color: message.nickname_color ?? undefined}}>
-                {message.username}
-              </strong>
+              {channel && accountId && !mine ? <button type="button" disabled={sending || askingAi}
+                title="Упомянуть в сообщении" aria-label={`Упомянуть ${username}`}
+                className="break-all text-xs font-bold text-[#DBD2FF] hover:underline"
+                style={{color: nameColor ?? undefined}} onClick={() => mention(username)}>
+                {username}
+              </button> : <strong className="break-all text-xs text-[#DBD2FF]" style={{color: nameColor ?? undefined}}>
+                {username}
+              </strong>}
               <ProfileTag text={message.tag_text} color={message.tag_color} />
               <time className="text-[11px] text-[#A6B0C4]" dateTime={message.created_at}>
                 {new Date(message.created_at).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})}
               </time>
               <button type="button" className="echo-reply-button ml-auto px-1 text-xs text-[#C8BFED]"
-                aria-label={`Ответить на сообщение от ${message.username}`} disabled={sending}
+                aria-label={`Ответить на сообщение от ${username}`} disabled={sending}
                 onClick={() => {setReply(message); composer.current?.focus();}}>Ответить</button>
             </div>
             {replyId != null && (() => {
@@ -267,6 +299,8 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages}:
             {message.body && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[#ECEDF5]">
               {linkify(message.body, setLink)}
             </p>}
+            {message.attachment_name && photo &&
+              <ChatPhoto roomId={id} messageId={message.id} name={message.attachment_name} type={photo} />}
             {message.attachment_name && <button type="button" disabled={downloadId !== null}
               className="mt-2 block max-w-full rounded-lg border border-[#354157] bg-[#192334] px-3 py-2 text-left text-sm"
               onClick={() => void download(message)}>

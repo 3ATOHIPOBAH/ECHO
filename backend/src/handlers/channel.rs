@@ -258,6 +258,7 @@ pub struct Settings {
     is_public: bool,
     description: Option<String>,
     avatar: Option<String>,
+    background: Option<String>,
 }
 
 pub async fn settings(
@@ -277,14 +278,19 @@ pub async fn settings(
         !avatar.is_empty() && !crate::handlers::profile::valid_avatar(avatar)) {
         return Err(AppError::Validation("Аватар должен быть компактным изображением PNG".into()));
     }
-    let (description, avatar) = sqlx::query_as::<_, (Option<String>, Option<String>)>(
+    let background = input.background.as_deref();
+    if background.is_some_and(|value| !matches!(value, "" | "aurora" | "dusk")) {
+        return Err(AppError::Validation("Выберите доступный фон канала".into()));
+    }
+    let (description, avatar, background) = sqlx::query_as::<_, (Option<String>, Option<String>, Option<String>)>(
         "UPDATE rooms SET name = ?, is_public = ?, description = NULLIF(COALESCE(?, description), ''),
-         avatar = NULLIF(COALESCE(?, avatar), ''), updated_at = datetime('now')
+         avatar = NULLIF(COALESCE(?, avatar), ''), background = NULLIF(COALESCE(?, background), ''),
+         updated_at = datetime('now')
          WHERE id = ? AND owner_id = ? AND is_active = 1 AND is_permanent = 1
-         RETURNING description, avatar",
-    ).bind(name).bind(input.is_public).bind(description).bind(&input.avatar)
+         RETURNING description, avatar, background",
+    ).bind(name).bind(input.is_public).bind(description).bind(&input.avatar).bind(background)
         .bind(room).bind(user.id).fetch_optional(&state.db).await?.ok_or(AppError::Forbidden)?;
-    Ok(Json(Settings {name: name.into(), is_public: input.is_public, description, avatar}))
+    Ok(Json(Settings {name: name.into(), is_public: input.is_public, description, avatar, background}))
 }
 
 #[derive(Deserialize)]

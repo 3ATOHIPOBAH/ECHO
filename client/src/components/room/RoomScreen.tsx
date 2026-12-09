@@ -1,5 +1,5 @@
 import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { LiveKitService, LiveKitConfig, LiveKitEvents } from '../../services/livekit';
 import { apiClient, type PublicProfile, type RoomConnection } from '../../services/api';
 import { Room, Track, TrackEvent, VideoQuality } from 'livekit-client';
@@ -8,41 +8,58 @@ import { CallDiagnostics } from './CallDiagnostics';
 import { DeviceTest } from '../settings/DeviceTest';
 import { Toggle } from '../settings/Toggle';
 import { CallIcon } from './CallIcon';
+import { claimMicrophoneHint } from '../../services/microphonePreferences';
 import './call-stage.css';
 
 interface RoomScreenProps {
   roomId: string;
   roomName: string;
+  background?: string | null;
+  participantsWidth: number;
+  participantsSeparator: ReactNode;
   call?: RoomConnection['livekit'];
+  accountId: string;
+  startWithMicrophone?: boolean;
   compact: boolean;
   showPeople: boolean;
   joiningCall: boolean;
   tileMessages: Record<string, string>;
+  profiles: Record<string, PublicProfile>;
+  onProfiles: (profiles: Record<string, PublicProfile>) => void;
+  onOpenProfile: () => void;
   onPauseCall: () => void;
   onJoinCall: () => void;
   onLeave: () => void;
 }
 
 export function RoomScreen({
-  roomId, roomName, call, compact, showPeople, joiningCall, tileMessages, onPauseCall, onJoinCall, onLeave,
+  roomId, roomName, background, participantsWidth, participantsSeparator, call, accountId, startWithMicrophone, compact, showPeople, joiningCall,
+  tileMessages, profiles, onProfiles, onOpenProfile, onPauseCall, onJoinCall, onLeave,
 }: RoomScreenProps) {
   const [voice, setVoice] = useState<string[] | null>(null);
-  const [profiles, setProfiles] = useState<Record<string, PublicProfile>>({});
   const [self, setSelf] = useState<PublicProfile | null>(null);
   const [speakers, setSpeakers] = useState<string[]>([]);
 
   useEffect(() => {
     let active = true;
     void apiClient.accountProfile().then(({user}) => { if (active) setSelf(user); }).catch(() => undefined);
-    const refresh = () => apiClient.roomProfiles(roomId).then(({participants, voice}) => {
-      if (!active) return;
-      setProfiles(Object.fromEntries(participants.map(profile => [profile.id, profile])));
-      setVoice(voice ?? null);
-    }).catch(() => undefined);
+    let pending = false;
+    const refresh = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const {participants, voice} = await apiClient.roomProfiles(roomId);
+        if (!active) return;
+        onProfiles(Object.fromEntries(participants.map(profile => [profile.id, profile])));
+        setVoice(voice ?? null);
+      } catch {
+        // Keep the most recent list during a temporary request failure.
+      } finally { pending = false; }
+    };
     void refresh();
     const timer = window.setInterval(() => void refresh(), 3000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [roomId]);
+  }, [roomId, onProfiles]);
 
   function avatar(profile: PublicProfile | undefined, label: string, speaking: boolean) {
     return <span aria-label={speaking ? label + ' говорит' : label}
@@ -57,9 +74,12 @@ export function RoomScreen({
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [mic, setMic] = useState(false);
+  const [micHint, setMicHint] = useState(false);
   const [ptt, setPtt] = useState(() => localStorage.getItem('echo-ptt-enabled') === 'true');
   const [pttKey, setPttKey] = useState(() => localStorage.getItem('echo-ptt-key') ?? 'AltRight');
   const micQueue = useRef(Promise.resolve());
+  const pttRef = useRef(ptt);
+  pttRef.current = ptt;
   const [deafened, setDeafened] = useState(false);
   const deafenRef = useRef(false);
   const [lowBandwidth, setLowBandwidth] = useState(() => localStorage.getItem('echo-low-bandwidth') === 'true');
@@ -177,6 +197,8 @@ export function RoomScreen({
   const roomUrl = call?.url;
 
   useEffect(() => {
+    setMic(false);
+    setMicHint(false);
     if (!token || !roomUrl) return;
     let mounted = true;
     setConnectionStatus('connecting');
@@ -270,12 +292,20 @@ export function RoomScreen({
       },
     };
 
-    service.connect(config, events).catch((error) => {
+    const connected = service.connect(config, events).catch((error) => {
       console.error('Failed to connect to LiveKit:', error);
       if (mounted) {
         setConnectionStatus('disconnected');
         setConnectionDetail('Подключение к голосовому серверу не удалось.');
       }
+    });
+    micQueue.current = connected.then(async () => {
+      const local = service.getLocalParticipant();
+      if (!mounted || !startWithMicrophone || pttRef.current || !local || service.getRoom()?.state !== 'connected') return;
+      await local.setMicrophoneEnabled(true);
+      if (mounted) setMic(local.isMicrophoneEnabled);
+    }).catch(() => {
+      if (mounted) setMediaError('Не удалось включить микрофон при входе в звонок.');
     });
 
     return () => {
@@ -286,7 +316,7 @@ export function RoomScreen({
       remoteElements.current.clear();
       void service.disconnect();
     };
-  }, [roomId, token, roomUrl]);
+  }, [roomId, token, roomUrl, startWithMicrophone]);
 
   useEffect(() => {
     const element = cameraVideo.current;
@@ -305,10 +335,15 @@ export function RoomScreen({
   async function toggleDevice(source: 'microphone' | 'camera') {
     const local = getRoom().localParticipant;
     if (source === 'microphone') {
-      await micQueue.current.catch(() => undefined);
-      if (ptt) return;
-      await local.setMicrophoneEnabled(!local.isMicrophoneEnabled);
-      setMic(local.isMicrophoneEnabled);
+      if (claimMicrophoneHint(accountId)) setMicHint(true);
+      const service = serviceRef.current;
+      const toggle = micQueue.current.catch(() => undefined).then(async () => {
+        if (pttRef.current || serviceRef.current !== service) return;
+        await local.setMicrophoneEnabled(!local.isMicrophoneEnabled);
+        if (serviceRef.current === service) setMic(local.isMicrophoneEnabled);
+      });
+      micQueue.current = toggle;
+      await toggle;
     } else {
       await local.setCameraEnabled(!local.isCameraEnabled);
       setCamera(local.isCameraEnabled);
@@ -456,9 +491,9 @@ export function RoomScreen({
 
   return (
     <div className={'flex h-full overflow-hidden' + (compact ? ' flex-col' : '')}>
-      <div className={compact
+      <div style={compact ? undefined : {width: participantsWidth}} className={compact
         ? (showPeople ? 'flex min-h-0 flex-1 flex-col bg-[#151B26]' : 'hidden')
-        : 'flex w-48 shrink-0 flex-col border-r border-[#2E333B] bg-[#151B26] xl:w-64'}>
+        : 'flex min-w-0 shrink-0 flex-col bg-[#151B26]'}>
         <div className="flex-1 p-4 overflow-y-auto">
           <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-[#A6B0C4]">Участники</h3>
           <ul className="space-y-2" aria-label="Участники канала">
@@ -466,14 +501,27 @@ export function RoomScreen({
               const remote = call ? participants.find(participant => participant.id === profile.id) : undefined;
               const speaking = speakers.includes(profile.id);
               const active = inVoice.has(profile.id);
+              const isSelf = self?.id === profile.id;
+              const muted = isSelf && call && connectionStatus === 'connected' ? !mic : remote?.isMuted;
+              const micStatus = speaking ? 'Говорит' : muted ? 'Микрофон выключен' : 'Микрофон включён';
+              const profileAvatar = avatar(profile, profile.username, speaking);
               return <li key={profile.id} className="flex items-start gap-3 rounded-lg bg-[#2E333B] p-3">
-                {avatar(profile, profile.username, speaking)}
+                <div className="relative shrink-0">
+                  {isSelf ? <button type="button" aria-label="Открыть свой профиль" title="Открыть свой профиль"
+                    className="block rounded-full" onClick={onOpenProfile}>{profileAvatar}</button> : profileAvatar}
+                  {(muted !== undefined || speaking) && <span role="img" aria-label={micStatus} title={micStatus}
+                    className={'pointer-events-none absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full border border-[#151b26] bg-[#192334] p-0.5 ' +
+                      (muted && !speaking ? 'text-rose-300' : 'text-green-300')}>
+                    <CallIcon name="microphone" off={muted && !speaking} />
+                  </span>}
+                  {active && muted === undefined && !speaking && <span role="img" aria-label="В звонке" title="В звонке"
+                    className="pointer-events-none absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-[#151b26] bg-green-400" />}
+                </div>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium" style={{color: profile.nickname_color ?? undefined}}>
                     <DiscoveryBadge text={profile.discovery_badge} /> <ProfileTag text={profile.annual_badge} color={profile.annual_badge_color} />{" "}{profile.username}{self?.id === profile.id ? ' · Вы' : ''}
                   </p>
                   <ProfileTag text={profile.tag_text} color={profile.tag_color} />
-                  {active && <p className="text-xs text-green-300">Онлайн · В звонке</p>}
                   {remote && <>
                     <input aria-label={`Громкость: ${profile.username}`} type="range" min="0" max="100"
                       className="w-full accent-[#9A83F2]" value={levels[profile.id]?.volume ?? 100}
@@ -482,7 +530,6 @@ export function RoomScreen({
                       <input type="checkbox" checked={levels[profile.id]?.video ?? true}
                         onChange={event => updatePlayback(profile.id, {video: event.target.checked})} /> Видео
                     </label>
-                    <p className="text-xs text-[#A6B0C4]">{speaking ? 'Говорит' : remote.isMuted ? 'Микрофон выкл' : 'Микрофон включён'}</p>
                   </>}
                 </div>
                 {remote && <button type="button" className="echo-call-control shrink-0" aria-label={`Звук участника ${profile.username}`}
@@ -496,8 +543,9 @@ export function RoomScreen({
           </ul>
         </div>
       </div>
-      {!call ? <div className={compact && showPeople ? 'hidden' : 'min-h-0 flex-1'}>{idleCall}</div> :
-      <div className={'echo-settings-scene flex min-w-0 flex-col ' + (compact && showPeople ? 'shrink-0' : 'min-h-0 flex-1')}>
+      {!compact && participantsSeparator}
+      {!call ? <div data-channel-background={background} className={compact && showPeople ? 'hidden' : 'echo-settings-scene min-h-0 min-w-0 flex-1'}>{idleCall}</div> :
+      <div data-channel-background={background} className={'echo-settings-scene flex min-w-0 flex-col ' + (compact && showPeople ? 'shrink-0' : 'min-h-0 flex-1')}>
         <div className={compact && showPeople ? 'hidden' : 'min-h-0 flex-1 overflow-y-auto p-4'}>
           <div className="mx-auto w-full max-w-4xl text-center">
             <h2 className="mb-2 text-xl font-bold">{roomName}</h2>
@@ -531,14 +579,15 @@ export function RoomScreen({
                 const profile = participant.local ? (self && profiles[self.id]) ?? self : profiles[participant.id];
                 const name = profile?.username ?? participant.name;
                 const speaking = speakers.includes(participant.id);
+                const avatarContent = profile?.avatar ? <img src={profile.avatar} alt="" /> : Array.from(name)[0]?.toUpperCase();
                 return <li key={participant.id} className="echo-call-tile" data-speaking={speaking}
                   data-camera={participant.local && camera}
                   aria-label={speaking ? `${name} говорит` : name}>
                   {participant.local && camera ? <video ref={cameraVideo} autoPlay muted playsInline
                     className="echo-call-tile-video" aria-label="Ваша камера" /> :
-                    <span className="echo-call-avatar" aria-hidden="true">
-                      {profile?.avatar ? <img src={profile.avatar} alt="" /> : Array.from(name)[0]?.toUpperCase()}
-                    </span>}
+                    participant.local ? <button type="button" className="echo-call-avatar"
+                      aria-label="Открыть свой профиль" title="Открыть свой профиль" onClick={onOpenProfile}>{avatarContent}</button> :
+                      <span className="echo-call-avatar" aria-hidden="true">{avatarContent}</span>}
                   {tileMessages[participant.id] && <span className="echo-call-tile-message" aria-hidden="true">{tileMessages[participant.id]}</span>}
                   <span className="echo-call-tile-name truncate">{name}{participant.local && ' · Вы'}</span>
                 </li>;
@@ -576,6 +625,13 @@ export function RoomScreen({
             <button type="button" className="echo-call-control echo-call-end" aria-label="Выйти из звонка" title="Выйти из звонка"
               onClick={() => leaveDialog.current?.showModal()}><CallIcon name="leave" /></button>
           </div>
+          {micHint && <aside aria-label="Подсказка о микрофоне"
+            className="mx-auto mt-2 flex max-w-xl flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-xl bg-[#2F2A4D] px-3 py-2 text-sm text-[#E1D9FF]">
+            <p>Выбери в профиле, включать ли микрофон при входе в звонок.</p>
+            <button type="button" className="font-semibold underline underline-offset-2"
+              onClick={() => {setMicHint(false); onOpenProfile();}}>Открыть настройки профиля</button>
+            <button type="button" aria-label="Закрыть подсказку" onClick={() => setMicHint(false)}>×</button>
+          </aside>}
           {mediaError && !settingsOpen && <p role="alert" className="mt-2 text-center text-sm text-red-300">{mediaError}</p>}
         </div>
       </div>}

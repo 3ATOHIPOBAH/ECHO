@@ -11,6 +11,7 @@ export function ChannelSettings({room, onClose, onUpdate, onDelete}: {
   const [name, setName] = useState(room.name);
   const [description, setDescription] = useState(room.description ?? '');
   const [avatar, setAvatar] = useState(room.avatar ?? '');
+  const [background, setBackground] = useState(room.background ?? '');
   const [listed, setListed] = useState(room.is_public);
   const [username, setUsername] = useState('');
   const [busy, setBusy] = useState(false);
@@ -61,7 +62,7 @@ export function ChannelSettings({room, onClose, onUpdate, onDelete}: {
       </header>
       <form className="space-y-2" onSubmit={event => submit(event, async () => {
         const updated = await apiClient.updateChannel(room.id, {
-          name: name.trim(), is_public: listed, description: description.trim(), avatar,
+          name: name.trim(), is_public: listed, description: description.trim(), avatar, background,
         });
         onUpdate({...room, ...updated});
         setStatus('Настройки сохранены');
@@ -85,6 +86,14 @@ export function ChannelSettings({room, onClose, onUpdate, onDelete}: {
           </label>
           {avatar && <button type="button" disabled={busy} onClick={() => setAvatar('')}>Убрать</button>}
         </div>
+        <label className="block text-sm">Фон канала
+          <select className={field} value={background} onChange={event => setBackground(event.target.value)}>
+            <option value="">Абстракция ECHO</option>
+            <option value="aurora">Северное сияние</option>
+            <option value="dusk">Сумерки</option>
+          </select>
+        </label>
+        <div className="echo-settings-scene h-14 rounded-xl" data-channel-background={background} aria-hidden="true" />
         <Toggle label="Показывать всем в списке каналов" checked={listed} onChange={event => setListed(event.target.checked)} />
         <p className="text-xs text-[#A6B0C4]">Скрытый канал открывается по коду или приглашению.</p>
         <button type="submit" disabled={busy} className="rounded-lg bg-[#7056C8] px-3 py-2 text-sm">Сохранить</button>

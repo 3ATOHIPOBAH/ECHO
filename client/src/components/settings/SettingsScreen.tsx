@@ -1,4 +1,6 @@
-export function SettingsScreen() {
+import { Toggle } from './Toggle';
+
+export function SettingsScreen({ light, onThemeChange }: { light: boolean; onThemeChange: (light: boolean) => void }) {
   return (
     <div className="w-full max-w-xl space-y-4">
       <div className="echo-glass-settings p-5">
@@ -33,14 +35,7 @@ export function SettingsScreen() {
       </div>
       <div className="echo-glass-settings p-5">
         <h3 className="text-sm font-semibold text-white mb-4">Внешний вид</h3>
-        <div className="flex items-center gap-4">
-          <button className="px-4 py-2 rounded-lg bg-[#2E333B] text-white flex items-center gap-2">
-            <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
-            </svg>
-            Тёмная тема
-          </button>
-        </div>
+        <Toggle label="Светлая тема" checked={light} onChange={event => onThemeChange(event.target.checked)} />
       </div>
     </div>
   );

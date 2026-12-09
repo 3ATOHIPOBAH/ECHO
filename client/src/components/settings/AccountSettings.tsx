@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { DiscoveryBadge, ProfileTag, defaultTagColor } from '../ProfileTag';
 import { apiClient } from '../../services/api';
 import { prepareAvatar } from '../../services/avatar';
+import { microphoneOnJoin, saveMicrophoneOnJoin } from '../../services/microphonePreferences';
+import { Toggle } from './Toggle';
 
 export function AccountSettings({onProfileSaved}: {onProfileSaved: () => void}) {
   const [username, setUsername] = useState('');
@@ -14,6 +16,8 @@ export function AccountSettings({onProfileSaved}: {onProfileSaved: () => void}) 
   const [badge, setBadge] = useState<string | null>(null);
   const [discoveries, setDiscoveries] = useState<number>();
   const [ready, setReady] = useState(false);
+  const [accountId, setAccountId] = useState('');
+  const [startWithMicrophone, setStartWithMicrophone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -31,6 +35,8 @@ export function AccountSettings({onProfileSaved}: {onProfileSaved: () => void}) 
       setTagColor(user.tag_color ?? defaultTagColor);
       setBadge(user.discovery_badge ?? null);
       setAnnual({text: user.annual_badge, color: user.annual_badge_color});
+      setAccountId(user.id);
+      setStartWithMicrophone(microphoneOnJoin(user.id));
       setReady(true);
     }).catch(error => { if (active) setMessage(error.message); });
     return () => { active = false; };
@@ -116,6 +122,15 @@ export function AccountSettings({onProfileSaved}: {onProfileSaved: () => void}) 
       {discoveries !== undefined && <p className="text-sm text-[#d8cff7]">Найдено пасхалок <strong className="ml-1 tabular-nums">{discoveries}</strong></p>}
       <button type="submit" disabled={busy}>Сохранить</button>
     </form>}
+    {ready && <section className="space-y-1 border-t border-[#354157] pt-3" aria-label="Вход в звонок">
+      <Toggle label="Включать микрофон при входе в звонок" checked={startWithMicrophone}
+        onChange={event => {
+          const enabled = event.target.checked;
+          saveMicrophoneOnJoin(accountId, enabled);
+          setStartWithMicrophone(enabled);
+        }} />
+      <p className="text-xs text-[#A6B0C4]">Сохраняется на этом устройстве. В режиме Push-to-Talk микрофон включает клавиша.</p>
+    </section>}
     {message && <p role="status">{message}</p>}
   </section>;
 }

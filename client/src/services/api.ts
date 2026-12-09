@@ -15,6 +15,7 @@ export interface RoomInfo {
   name: string;
   description?: string | null;
   avatar?: string | null;
+  background?: string | null;
   code: string;
   participant_count: number;
   max_participants: number;
@@ -84,6 +85,22 @@ function savedSessionsKey(origin: string) {
   return `echo.savedAccounts:${origin}`;
 }
 
+function resumeKey(origin: string) {
+  return `echo.resumeAccount:${origin}`;
+}
+
+function resumeAccount(origin: string) {
+  try { return localStorage.getItem(resumeKey(origin)); }
+  catch { return null; }
+}
+
+function setResumeAccount(origin: string, id: string | null) {
+  try {
+    if (id) localStorage.setItem(resumeKey(origin), id);
+    else localStorage.removeItem(resumeKey(origin));
+  } catch { /* The active session remains usable when storage is disabled. */ }
+}
+
 function readSavedSessions(origin: string): SavedSession[] {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(savedSessionsKey(origin)) ?? '[]');
@@ -119,8 +136,8 @@ export function saveServerAddress(input: string) {
       url.username || url.password || url.search || url.hash || url.pathname !== '/') {
     throw new Error('Укажите HTTPS-адрес сервера или HTTP-адрес из Radmin VPN');
   }
-  localStorage.setItem(serverKey, url.origin);
   apiClient.clearToken();
+  localStorage.setItem(serverKey, url.origin);
 }
 
 export type NotificationMode = 'all' | 'mentions' | 'off';
@@ -141,12 +158,14 @@ export class ApiError extends Error {
 class ApiClient {
   private token: string | null = null;
   private activeAccount: string | null = null;
+  private restoring: Promise<void> | null = null;
 
   isSignedIn() {
     return this.token !== null;
   }
 
   clearToken() {
+    setResumeAccount(serverAddress(), null);
     this.token = null;
     this.activeAccount = null;
   }
@@ -162,6 +181,21 @@ class ApiClient {
   forgetAccount(id: string) {
     const origin = serverAddress();
     writeSavedSessions(origin, readSavedSessions(origin).filter(session => session.id !== id));
+    if (resumeAccount(origin) === id) setResumeAccount(origin, null);
+  }
+
+  hasSavedSignIn() {
+    const origin = serverAddress();
+    const id = resumeAccount(origin);
+    return !this.isSignedIn() && !!id && readSavedSessions(origin).some(session => session.id === id);
+  }
+
+  restoreSignIn() {
+    if (this.restoring) return this.restoring;
+    const id = resumeAccount(serverAddress());
+    if (!id || !this.hasSavedSignIn()) return Promise.resolve();
+    this.restoring = this.switchAccount(id).finally(() => { this.restoring = null; });
+    return this.restoring;
   }
 
   private async request(
@@ -183,7 +217,10 @@ class ApiClient {
       headers: { ...headers, ...options.headers },
     });
 
-    if (response.status === 401 && token && token === this.token && origin === serverAddress()) this.clearToken();
+    if (response.status === 401 && token && token === this.token && origin === serverAddress()) {
+      this.token = null;
+      this.activeAccount = null;
+    }
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
       const message = errorData.code === 'InvalidCredentials'
@@ -225,6 +262,7 @@ class ApiClient {
     if (origin !== serverAddress()) throw new Error('Адрес сервера изменился. Войдите ещё раз.');
     this.token = access_token;
     this.activeAccount = accountId;
+    setResumeAccount(origin, accountId);
   }
 
   async switchAccount(id: string) {
@@ -242,6 +280,7 @@ class ApiClient {
       ({access_token: token} = await response.json());
     } catch (reason) {
       if (reason instanceof ApiError && [400, 401, 403].includes(reason.status)) {
+        if (resumeAccount(origin) === id) setResumeAccount(origin, null);
         throw new Error(`Сеанс «${session.username}» истёк. Войдите с паролем и снова сохраните аккаунт.`);
       }
       throw reason;
@@ -252,6 +291,7 @@ class ApiClient {
     rememberSession(origin, user, session.refreshToken);
     this.token = token;
     this.activeAccount = id;
+    setResumeAccount(origin, id);
   }
 
   async listFriends(): Promise<Friend[]> {
@@ -352,12 +392,12 @@ class ApiClient {
     });
   }
 
-  async roomAttachment(roomId: string, messageId: number) {
-    return (await this.request(`/api/v1/rooms/${encodeURIComponent(roomId)}/messages/${messageId}/file`)).blob();
+  async roomAttachment(roomId: string, messageId: number, signal?: AbortSignal) {
+    return (await this.request(`/api/v1/rooms/${encodeURIComponent(roomId)}/messages/${messageId}/file`, {signal})).blob();
   }
 
-  async updateChannel(id: string, settings: { name: string; is_public: boolean; description: string; avatar: string }):
-    Promise<Pick<RoomInfo, 'name' | 'is_public' | 'description' | 'avatar'>> {
+  async updateChannel(id: string, settings: { name: string; is_public: boolean; description: string; avatar: string; background: string }):
+    Promise<Pick<RoomInfo, 'name' | 'is_public' | 'description' | 'avatar' | 'background'>> {
     return (await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/settings`, {
       method: 'POST', body: JSON.stringify(settings),
     })).json();

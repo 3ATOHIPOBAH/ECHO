@@ -1,0 +1,113 @@
+.echo-panel-resizer {
+  position: relative;
+  flex: 0 0 8px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  background: var(--echo-divider, #101622);
+}
+.echo-panel-resizer::after {
+  position: absolute;
+  inset: 0 3px;
+  content: '';
+  background: var(--echo-divider-line, #3b3654);
+}
+.echo-panel-resizer:is(:hover, :focus-visible, :active)::after { background: #8d78e4; }
+
+[data-channel-background="aurora"] {
+  --channel-wash: radial-gradient(ellipse at 18% 6%, #20816d70, transparent 56%),
+    radial-gradient(ellipse at 93% 78%, #563d9b85, transparent 63%);
+  --channel-base: #111d2a;
+}
+[data-channel-background="dusk"] {
+  --channel-wash: radial-gradient(ellipse at 20% 85%, #a34a6680, transparent 62%),
+    radial-gradient(ellipse at 100% 0%, #5444889e, transparent 65%);
+  --channel-base: #25172f;
+}
+.echo-settings-scene[data-channel-background]:is([data-channel-background="aurora"], [data-channel-background="dusk"]) {
+  background: var(--channel-wash), var(--channel-base);
+}
+[data-channel-background]:is([data-channel-background="aurora"], [data-channel-background="dusk"]) .echo-room-chat {
+  background-image: var(--channel-wash);
+}
+
+.echo-light {
+  --echo-ink: #25213a;
+  --echo-muted: #5a536d;
+  --echo-accent-ink: #4a3689;
+  --echo-divider: #ebe6f7;
+  --echo-divider-line: #b7abcf;
+  color: var(--echo-ink);
+  color-scheme: light;
+}
+:root:has(.echo-light) body { background: #f0edf8; color: #25213a; }
+.echo-light[class~="bg-[#101622]"],
+.echo-light [class~="bg-[#101622]"] { background-color: #f0edf8; }
+.echo-light [class~="bg-[#151b26]" i] { background-color: #faf8fe; }
+.echo-light [class~="bg-[#192334]" i] { background-color: #eeebf7; }
+.echo-light :is([class~="bg-[#2e333b]" i], [class~="bg-[#283247]" i], [class~="bg-[#252e40]" i],
+  [class~="bg-[#1a1d23]" i], [class~="bg-[#3e4450]" i], [class~="bg-[#10172b88]" i],
+  [class~="bg-[#191a2a]" i], [class~="bg-[#20263b]" i], [class~="bg-[#1d2535]" i]) { background-color: #f4f1fb; }
+.echo-light :is([class~="bg-[#2f2a4d]" i], [class~="bg-[#30274a]" i], [class~="bg-[#31294e]" i],
+  [class~="bg-[#312a51]" i], [class~="bg-[#443963]" i], [class~="bg-[#383056]" i]) { background-color: #e7dff9; }
+.echo-light :is([class~="border-[#2b3344]" i], [class~="border-[#354157]" i], [class~="border-[#2e333b]" i],
+  [class~="border-[#3e4450]" i], [class~="border-[#151b26]" i], [class~="border-[#323a51]" i]) { border-color: #cdc4e0; }
+.echo-light :is(.text-white, [class~="text-[#ecedf5]" i], [class~="text-[#d2d5db]" i]) { color: var(--echo-ink); }
+.echo-light :is(.text-gray-400, .text-gray-500, [class~="text-[#a6b0c4]" i], [class~="text-[#a0a4a8]" i],
+  [class~="text-[#6c7078]" i], [class~="text-[#c4c9d8]" i], [class~="text-[#c3bdd5]" i],
+  [class~="text-[#929bb0]" i], [class~="text-[#c3b9d7]" i], [class~="text-[#d8cff7]" i]) { color: var(--echo-muted); }
+.echo-light :is([class~="text-[#b9a6ff]" i], [class~="text-[#c8bfed]" i], [class~="text-[#c3b9ff]" i],
+  [class~="text-[#e1d9ff]" i], [class~="text-[#dbd2ff]" i], [class~="text-[#bfbaff]" i],
+  [class~="text-[#ddd6fe]" i], [class~="text-[#f0ebff]" i]) { color: var(--echo-accent-ink); }
+.echo-light[class~="text-[#c8bfed]" i] { color: var(--echo-accent-ink); }
+.echo-light :is(.text-red-300, .text-rose-300, [class~="text-[#ff4757]" i], [class~="text-[#ff737f]" i]) { color: #a42e51; }
+.echo-light :is(.text-green-300, [class~="text-[#00d084]" i]) { color: #127047; }
+.echo-light :is([class~="bg-[#7056c8]" i], [class~="bg-[#6c5ce7]" i], [class~="bg-[#4a3c82]" i],
+  [class~="bg-[#ff4757]" i]) { color: #fff; }
+.echo-light [class~="bg-[#ff4757]" i] { background-color: #b72b50; }
+.echo-light :is([class~="hover:bg-[#2f2a4d]" i], [class~="hover:bg-[#383056]" i]):hover { background-color: #e7dff9; }
+.echo-light :is(input, textarea)::placeholder { color: #6a627e; }
+
+.echo-light .echo-settings-scene {
+  background: #f0edf8 url('./components/welcome/echo-light-wallpaper.jpg') center / cover;
+}
+.echo-light [data-channel-background="aurora"] {
+  --channel-wash: radial-gradient(ellipse at 18% 0%, #a9e3ce, transparent 56%),
+    radial-gradient(ellipse at 93% 78%, #d2c4f6, transparent 63%);
+  --channel-base: #eff8f5;
+}
+.echo-light [data-channel-background="dusk"] {
+  --channel-wash: radial-gradient(ellipse at 20% 85%, #f6c6d6, transparent 62%),
+    radial-gradient(ellipse at 100% 0%, #d7cdf8, transparent 65%);
+  --channel-base: #fbf0f7;
+}
+.echo-light .echo-welcome.echo-home {
+  background-image: url('./components/welcome/echo-light-wallpaper.jpg');
+  background-position: center;
+}
+.echo-light .echo-web-sign-in { background-color: #f0edf8; }
+.echo-light :is(.echo-glass-settings, .echo-channel-list, .echo-friends-menu, .echo-home > .echo-home-card, .echo-sign-in-card) {
+  border-color: #b8abd7;
+  background: linear-gradient(145deg, #ffffffed, #f4effce3);
+  box-shadow: inset 0 1px 0 #fff, 0 14px 36px #4634681f;
+}
+.echo-light .echo-sign-in-intro { color: #fff; }
+.echo-light :is(.echo-glass-settings, .echo-home-card, .echo-friends-menu, .echo-sign-in-card)
+  :is(input:not([type="checkbox"], [type="color"]), textarea, select) { background: #fcfaff; border-color: #c1b6d7; }
+.echo-light .echo-sign-in-actions .echo-sign-in-switch,
+.echo-light .echo-glass-settings button:not([type="submit"], .echo-settings-danger, .echo-call-control),
+.echo-light .echo-glass-settings ::file-selector-button { background: #e7dff9; color: var(--echo-accent-ink); }
+.echo-light .echo-channel-item { background: #f2edf9; }
+.echo-light .echo-channel-item:hover:not(:disabled) { background: #e7dff9; }
+.echo-light .echo-channel-description { color: var(--echo-muted); }
+.echo-light .echo-call-dock { background: #f9f6ffee; }
+.echo-light .echo-call-tile { background: linear-gradient(145deg, #e4d8ff, #f9f4ff 70%, #e8def8); border-color: #b6a5d7; }
+.echo-light :is(.echo-call-avatar, .echo-call-tile-name) { color: #fff; }
+.echo-light .echo-call-tile-message { color: #433168; opacity: .6; }
+.echo-light .echo-call-tile[data-speaking="true"] .echo-call-tile-message { color: #184a38; opacity: 1; }
+.echo-light .echo-metric[data-tone="green"] { color: #127047; }
+.echo-light .echo-metric[data-tone="yellow"] { color: #805100; }
+.echo-light .echo-metric[data-tone="red"] { color: #a42e51; }
+.echo-light .echo-metric[data-tone="neutral"] { color: var(--echo-muted); }
+.echo-light ::-webkit-scrollbar-track { background: #efeafa; }
+.echo-light ::-webkit-scrollbar-thumb { background: #b6a9ce; }
