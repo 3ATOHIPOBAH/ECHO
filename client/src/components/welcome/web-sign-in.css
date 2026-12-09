@@ -1,0 +1,205 @@
+.echo-web-sign-in {
+  gap: clamp(2rem, 6vw, 6rem);
+  flex-wrap: wrap;
+  padding: clamp(1rem, 5vw, 4rem);
+  background: radial-gradient(ellipse at 18% 15%, #24204b 0%, #101622 54%);
+}
+
+.echo-sign-in-intro {
+  position: relative;
+  display: grid;
+  align-content: space-between;
+  gap: 2rem;
+  width: min(100%, 31rem);
+  min-height: 31rem;
+  padding: clamp(1.5rem, 4vw, 3rem);
+  overflow: hidden;
+  border: 1px solid #49416e;
+  border-radius: 2rem;
+  background: linear-gradient(145deg, #342c63, #1d2341 65%, #24234d);
+}
+
+.echo-sign-in-brand {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  font-weight: 750;
+  letter-spacing: .14em;
+}
+
+.echo-sign-in-headline {
+  font-size: clamp(2.5rem, 5vw, 4.5rem);
+  font-weight: 800;
+  letter-spacing: -.06em;
+  line-height: 1;
+}
+
+.echo-sign-in-summary {
+  margin-top: 1rem;
+  max-width: 24rem;
+  color: #cecae5;
+}
+
+.echo-sign-in-wave {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .3rem;
+  max-width: 21rem;
+}
+
+.echo-sign-in-wave span {
+  width: .55rem;
+  border-radius: 100px;
+  background: linear-gradient(#baabff, #8372f7);
+}
+
+.echo-sign-in-card {
+  padding: clamp(1rem, 4vw, 2.5rem);
+  border: 1px solid #323a51;
+  border-radius: 1.5rem;
+  background: #171f31;
+  box-shadow: 0 22px 64px #080b1555;
+}
+
+.echo-sign-in-card header { text-align: left; }
+.echo-sign-in-card label { display: block; font-size: .875rem; font-weight: 600; }
+.echo-sign-in-card label + * { margin-top: .375rem; }
+.echo-sign-in-card input { background: #101725; border-color: #3e4861; }
+.echo-sign-in-submit { min-height: 44px; width: 100%; }
+.echo-sign-in-submit:hover:not(:disabled) { background: #7969ef; }
+.echo-sign-in-card .echo-sign-in-switch { min-height: 44px; color: #c3b9ff; }
+.echo-sign-in-card .echo-sign-in-switch:hover { text-decoration: underline; }
+
+@media (max-width: 68rem) {
+  .echo-web-sign-in { flex-direction: column; gap: 1rem; }
+  .echo-sign-in-intro { width: min(100%, 28rem); min-height: auto; padding: 1rem; border-radius: 1.25rem; }
+  .echo-sign-in-intro > :not(.echo-sign-in-brand) { display: none; }
+  .echo-compact .echo-web-sign-in { align-items: center; justify-content: flex-start; }
+}
+
+.echo-welcome.echo-home {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(24rem, clamp(24rem, 38vw, 34rem)) minmax(0, 1fr);
+  align-content: stretch;
+  align-items: start;
+  justify-content: stretch;
+  gap: clamp(1rem, 3vw, 2.5rem);
+  background-color: #101622;
+  background-image:
+    linear-gradient(90deg, #0d1222d9, #10132533 57%, #0e122680),
+    linear-gradient(180deg, #0c101c88, transparent 38%, #0b101e66),
+    url('./echo-wave.jpg');
+  background-position: center, center, center 57%;
+  background-size: cover;
+}
+
+.echo-channel-list,
+.echo-friends-menu,
+.echo-home > .echo-home-card {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  padding: clamp(1rem, 2.5vw, 1.75rem);
+  border: 1px solid #d5ccff38;
+  border-radius: 1.5rem;
+  background: linear-gradient(145deg, #33304e 0%, #192035 65%, #232343 100%);
+  box-shadow: inset 0 1px 0 #f3edff38, inset 0 -1px 0 #9489e328, 0 14px 36px #06081158;
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .echo-channel-list,
+  .echo-friends-menu,
+  .echo-home > .echo-home-card {
+    background: linear-gradient(145deg, #cab7ff25, transparent 56%, #aa8cff1c), #12182bb3;
+    -webkit-backdrop-filter: blur(16px) saturate(145%);
+    backdrop-filter: blur(16px) saturate(145%);
+  }
+}
+
+.echo-home-card header { text-align: left; }
+.echo-home-card input:not([type="checkbox"]),
+.echo-friends-menu input:not([type="checkbox"]) { background: #0e1426bc; border-color: #b7adf14d; }
+.echo-home > .echo-home-card { grid-column: 2; align-self: center; }
+.echo-home-sidebar {
+  display: grid;
+  grid-column: 3;
+  justify-self: end;
+  gap: 1rem;
+  width: min(100%, 22rem);
+  min-width: 0;
+}
+.echo-friends-menu summary { cursor: pointer; font-weight: 600; }
+.echo-channel-list, .echo-friends-menu { padding: clamp(.875rem, 1.4vw, 1.25rem); }
+.echo-channel-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: .75rem;
+  border-radius: .8rem;
+  background: #11182a9e;
+  box-shadow: inset 0 1px 0 #e4d7ff21;
+  padding: .65rem;
+  text-align: left;
+}
+.echo-channel-item:hover:not(:disabled) { background: #43366ec9; }
+.echo-channel-name { display: block; overflow-wrap: anywhere; }
+.echo-channel-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 2.5rem;
+  height: 2.5rem;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #4a3c82;
+  color: #fff;
+  font-weight: 700;
+}
+.echo-channel-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.echo-channel-description {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: .2rem;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  font-size: .8rem;
+  line-height: 1.35;
+  color: #c3bdd5;
+}
+.echo-home-toggle,
+.echo-sign-in-card label.echo-home-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: .65rem;
+  cursor: pointer;
+  font-size: .875rem;
+}
+.echo-home-toggle input { position: absolute; width: 2.5rem; height: 1.5rem; opacity: 0; }
+.echo-home-toggle span { width: 2.5rem; padding: .2rem; border-radius: 2rem; background: #414a61; }
+.echo-home-toggle span::before {
+  display: block;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: #fff;
+  content: '';
+}
+.echo-home-toggle input:checked + span { background: #6c5ce7; }
+.echo-home-toggle input:checked + span::before { transform: translateX(1.1rem); }
+.echo-home-toggle input:focus-visible + span { outline: 2px solid #c3b9ff; outline-offset: 3px; }
+
+@media (max-width: 72rem) {
+  .echo-welcome.echo-home { grid-template-columns: minmax(0, 34rem); justify-content: center; align-content: start; }
+  .echo-home > .echo-home-card, .echo-home-sidebar { grid-column: 1; }
+  .echo-home-sidebar { width: 100%; }
+}
+
+@media (max-width: 40rem) {
+  .echo-welcome.echo-home {
+    background-position: center, center, 65% center;
+  }
+}

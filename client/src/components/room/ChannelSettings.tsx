@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { apiClient, serverAddress, type ChannelAccess, type RoomInfo } from '../../services/api';
+import { prepareAvatar } from '../../services/avatar';
 
 const field = 'w-full rounded-lg bg-[#283247] px-3 py-2 text-sm';
 
@@ -7,6 +8,8 @@ export function ChannelSettings({room, onClose, onUpdate, onDelete}: {
   room: RoomInfo; onClose: () => void; onUpdate: (room: RoomInfo) => void; onDelete: () => void;
 }) {
   const [name, setName] = useState(room.name);
+  const [description, setDescription] = useState(room.description ?? '');
+  const [avatar, setAvatar] = useState(room.avatar ?? '');
   const [listed, setListed] = useState(room.is_public);
   const [username, setUsername] = useState('');
   const [busy, setBusy] = useState(false);
@@ -56,13 +59,31 @@ export function ChannelSettings({room, onClose, onUpdate, onDelete}: {
         <button type="button" onClick={onClose} disabled={busy}>Закрыть</button>
       </header>
       <form className="space-y-2" onSubmit={event => submit(event, async () => {
-        const updated = await apiClient.updateChannel(room.id, name.trim(), listed);
+        const updated = await apiClient.updateChannel(room.id, {
+          name: name.trim(), is_public: listed, description: description.trim(), avatar,
+        });
         onUpdate({...room, ...updated});
         setStatus('Настройки сохранены');
       })}>
         <label className="block text-sm">Название
           <input autoFocus className={field} required maxLength={100} value={name} onChange={event => setName(event.target.value)} />
         </label>
+        <label className="block text-sm">Описание канала
+          <textarea className={field} rows={3} maxLength={160} value={description}
+            onChange={event => setDescription(event.target.value)} />
+        </label>
+        <div className="flex items-center gap-3">
+          {avatar && <img className="h-12 w-12 rounded-full object-cover" src={avatar} alt="" />}
+          <label className="min-w-0 flex-1 text-sm">Аватар канала
+            <input type="file" className={field} accept="image/png,image/jpeg,image/webp" disabled={busy}
+              onChange={event => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                if (file) void run(async () => setAvatar(await prepareAvatar(file)));
+              }} />
+          </label>
+          {avatar && <button type="button" disabled={busy} onClick={() => setAvatar('')}>Убрать</button>}
+        </div>
         <label className="block text-sm"><input type="checkbox" checked={listed} onChange={event => setListed(event.target.checked)} /> Показывать всем в списке каналов</label>
         <p className="text-xs text-[#A6B0C4]">Скрытый канал открывается по коду или приглашению.</p>
         <button disabled={busy} className="rounded-lg bg-[#7056C8] px-3 py-2 text-sm">Сохранить</button>

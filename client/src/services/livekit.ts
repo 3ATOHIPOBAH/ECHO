@@ -17,6 +17,7 @@ export interface LiveKitConfig {
 export interface LiveKitEvents {
   onParticipantJoined: (participant: RemoteParticipant) => void;
   onParticipantLeft: (participant: RemoteParticipant) => void;
+  onParticipantMicrophoneChanged: (participant: RemoteParticipant) => void;
   onTrackPublished: (track: Track, publication: RemoteTrackPublication, participant: RemoteParticipant) => void;
   onTrackUnpublished: (publication: RemoteTrackPublication, participant: RemoteParticipant) => void;
   onActiveSpeakersChanged: (speakers: readonly { identity: string }[]) => void;
@@ -45,6 +46,16 @@ export class LiveKitService {
     this.room.on('participantDisconnected', (participant) => {
       this.events?.onParticipantLeft(participant);
     });
+
+    const reportMicrophone = (publication: { source: Track.Source }, participant: unknown) => {
+      if (publication.source === Track.Source.Microphone && participant instanceof RemoteParticipant) {
+        this.events?.onParticipantMicrophoneChanged(participant);
+      }
+    };
+    this.room.on('trackMuted', reportMicrophone);
+    this.room.on('trackUnmuted', reportMicrophone);
+    this.room.on('trackPublished', reportMicrophone);
+    this.room.on('trackUnpublished', reportMicrophone);
 
     this.room.on('trackSubscribed', (track, publication, participant) => {
       this.events?.onTrackPublished(track, publication, participant);

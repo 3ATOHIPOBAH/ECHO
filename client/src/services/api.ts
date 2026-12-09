@@ -13,6 +13,8 @@ export interface PublicProfile {
 export interface RoomInfo {
   id: string;
   name: string;
+  description?: string | null;
+  avatar?: string | null;
   code: string;
   participant_count: number;
   max_participants: number;
@@ -75,6 +77,37 @@ const defaultApi = import.meta.env.VITE_API_URL?.trim().replace(/\/$/, '') || 'h
 const serverKey = import.meta.env.MODE === 'public' ? 'echo.publicServer' : 'echo.server';
 const signInTimeoutMs = 10_000;
 
+export type SavedAccount = Pick<PublicProfile, 'id' | 'username' | 'avatar'>;
+type SavedSession = SavedAccount & { refreshToken: string };
+
+function savedSessionsKey(origin: string) {
+  return `echo.savedAccounts:${origin}`;
+}
+
+function readSavedSessions(origin: string): SavedSession[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(savedSessionsKey(origin)) ?? '[]');
+    if (!Array.isArray(stored)) return [];
+    return stored.filter((entry): entry is SavedSession => entry && typeof entry.id === 'string' &&
+      typeof entry.username === 'string' && typeof entry.refreshToken === 'string' &&
+      (entry.avatar === null || typeof entry.avatar === 'string'));
+  } catch {
+    return [];
+  }
+}
+
+function writeSavedSessions(origin: string, sessions: SavedSession[]) {
+  const key = savedSessionsKey(origin);
+  if (sessions.length) localStorage.setItem(key, JSON.stringify(sessions));
+  else localStorage.removeItem(key);
+}
+
+function rememberSession(origin: string, user: PublicProfile, refreshToken: string) {
+  const sessions = readSavedSessions(origin);
+  const entry = { id: user.id, username: user.username, avatar: user.avatar, refreshToken };
+  writeSavedSessions(origin, [entry, ...sessions.filter(session => session.id !== user.id)]);
+}
+
 export function serverAddress() {
   return usesHostedServer ? defaultApi : localStorage.getItem(serverKey) || defaultApi;
 }
@@ -107,6 +140,7 @@ export class ApiError extends Error {
 
 class ApiClient {
   private token: string | null = null;
+  private activeAccount: string | null = null;
 
   isSignedIn() {
     return this.token !== null;
@@ -114,30 +148,42 @@ class ApiClient {
 
   clearToken() {
     this.token = null;
+    this.activeAccount = null;
   }
 
-  setToken(token: string) {
-    this.token = token;
+  getActiveAccount() {
+    return this.activeAccount;
+  }
+
+  savedAccounts(): SavedAccount[] {
+    return readSavedSessions(serverAddress()).map(({id, username, avatar}) => ({id, username, avatar}));
+  }
+
+  forgetAccount(id: string) {
+    const origin = serverAddress();
+    writeSavedSessions(origin, readSavedSessions(origin).filter(session => session.id !== id));
   }
 
   private async request(
     endpoint: string,
-    options: RequestInit = {}
+    options: RequestInit = {},
+    token = this.token,
+    origin = serverAddress()
   ): Promise<Response> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     };
 
-    if (this.token) {
-      headers['Authorization'] = `Bearer ${this.token}`;
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const response = await fetch(`${serverAddress()}${endpoint}`, {
+    const response = await fetch(`${origin}${endpoint}`, {
       ...options,
       headers: { ...headers, ...options.headers },
     });
 
-    if (response.status === 401) this.clearToken();
+    if (response.status === 401 && token && token === this.token && origin === serverAddress()) this.clearToken();
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
       const message = errorData.code === 'InvalidCredentials'
@@ -162,15 +208,50 @@ class ApiClient {
     return response.json();
   }
 
-  async login(email: string, password: string) {
+  async login(email: string, password: string, remember = false) {
+    const origin = serverAddress();
     const response = await this.request('/api/v1/auth/login', {
       method: 'POST',
       signal: AbortSignal.timeout(signInTimeoutMs),
       body: JSON.stringify({ email, password }),
-    });
-    const data = await response.json();
-    this.setToken(data.access_token);
-    return data;
+    }, null, origin);
+    const {access_token, refresh_token} = await response.json();
+    let accountId: string | null = null;
+    if (remember) {
+      const {user} = await this.accountProfile(access_token, origin);
+      rememberSession(origin, user, refresh_token);
+      accountId = user.id;
+    }
+    if (origin !== serverAddress()) throw new Error('Адрес сервера изменился. Войдите ещё раз.');
+    this.token = access_token;
+    this.activeAccount = accountId;
+  }
+
+  async switchAccount(id: string) {
+    const origin = serverAddress();
+    const session = readSavedSessions(origin).find(account => account.id === id);
+    if (!session) throw new Error('Аккаунт больше не сохранён на этом устройстве.');
+
+    let token: string;
+    try {
+      const response = await this.request('/api/v1/auth/refresh', {
+        method: 'POST',
+        signal: AbortSignal.timeout(signInTimeoutMs),
+        body: JSON.stringify({refresh_token: session.refreshToken}),
+      }, null, origin);
+      ({access_token: token} = await response.json());
+    } catch (reason) {
+      if (reason instanceof ApiError && [400, 401, 403].includes(reason.status)) {
+        throw new Error(`Сеанс «${session.username}» истёк. Войдите с паролем и снова сохраните аккаунт.`);
+      }
+      throw reason;
+    }
+    const {user} = await this.accountProfile(token, origin);
+    if (user.id !== id) throw new Error('Не удалось подтвердить сохранённый аккаунт.');
+    if (origin !== serverAddress()) throw new Error('Адрес сервера изменился. Выберите аккаунт ещё раз.');
+    rememberSession(origin, user, session.refreshToken);
+    this.token = token;
+    this.activeAccount = id;
   }
 
   async listFriends(): Promise<Friend[]> {
@@ -185,15 +266,23 @@ class ApiClient {
     await this.request(`/api/v1/friends/${encodeURIComponent(id)}`, {method: accept ? 'POST' : 'DELETE'});
   }
 
-  async accountProfile(): Promise<{ user: PublicProfile; email: string }> {
-    return (await this.request('/api/v1/profile')).json();
+  async accountProfile(token = this.token, origin = serverAddress()): Promise<{ user: PublicProfile; email: string }> {
+    return (await this.request('/api/v1/profile', {signal: AbortSignal.timeout(signInTimeoutMs)}, token, origin)).json();
   }
 
   async updateProfile(username: string, avatar: string | null, nicknameColor: string | null,
     tagText: string, tagColor: string): Promise<{ user: PublicProfile; email: string }> {
-    return (await this.request('/api/v1/profile', {
+    const origin = serverAddress();
+    const result = await (await this.request('/api/v1/profile', {
       method: 'POST', body: JSON.stringify({ username, avatar, nickname_color: nicknameColor ?? '', tag_text: tagText, tag_color: tagColor }),
-    })).json();
+    }, this.token, origin)).json();
+    const sessions = readSavedSessions(origin);
+    const saved = sessions.find(session => session.id === result.user.id);
+    if (saved) {
+      try { rememberSession(origin, result.user, saved.refreshToken); }
+      catch { /* The server profile is saved even if local storage is full. */ }
+    }
+    return result;
   }
 
   async roomProfiles(roomId: string): Promise<{ participants: PublicProfile[]; voice?: string[] | null }> {
@@ -267,9 +356,10 @@ class ApiClient {
     return (await this.request(`/api/v1/rooms/${encodeURIComponent(roomId)}/messages/${messageId}/file`)).blob();
   }
 
-  async updateChannel(id: string, name: string, is_public: boolean): Promise<{name: string; is_public: boolean}> {
+  async updateChannel(id: string, settings: { name: string; is_public: boolean; description: string; avatar: string }):
+    Promise<Pick<RoomInfo, 'name' | 'is_public' | 'description' | 'avatar'>> {
     return (await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/settings`, {
-      method: 'POST', body: JSON.stringify({name, is_public}),
+      method: 'POST', body: JSON.stringify(settings),
     })).json();
   }
 

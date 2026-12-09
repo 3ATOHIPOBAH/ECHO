@@ -1,5 +1,5 @@
 import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { apiClient, type RoomMessage } from '../../services/api';
 
@@ -35,9 +35,10 @@ function merge(messages: RoomMessage[], incoming: RoomMessage[]) {
     .sort((a, b) => a.id - b.id);
 }
 
-export function RoomChat({id, channel, visible, accountId, jump}: {
+export function RoomChat({id, channel, visible, accountId, jump, onNewMessages}: {
   id: string; channel: boolean; visible: boolean; accountId: string;
   jump: {id: number; sequence: number} | null;
+  onNewMessages: (roomId: string, messages: RoomMessage[]) => void;
 }) {
   const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [draft, setDraft] = useState('');
@@ -88,7 +89,17 @@ export function RoomChat({id, channel, visible, accountId, jump}: {
   const [target, setTarget] = useState<number | null>(null);
   const lastRead = useRef(0);
   const newest = messages[messages.length - 1]?.id;
+  const lastReported = useRef<number | null>(null);
   const askingAi = /^\s*\/ai(?:\s|$)/u.test(draft);
+
+  const reportLatest = useCallback((batch: RoomMessage[]) => {
+    const newestId = batch[batch.length - 1]?.id ?? 0;
+    const previous = lastReported.current;
+    lastReported.current = Math.max(previous ?? 0, newestId);
+    if (previous !== null && newestId > previous) {
+      onNewMessages(id, batch.filter(message => message.id > previous));
+    }
+  }, [id, onNewMessages]);
 
   useEffect(() => {
     let active = true;
@@ -100,6 +111,7 @@ export function RoomChat({id, channel, visible, accountId, jump}: {
       try {
         const batch = await apiClient.roomMessages(id);
         if (!active) return;
+        reportLatest(batch);
         setMessages(current => merge(current, batch));
         setLoadError('');
         if (first) setHasOlder(batch.length === 50);
@@ -111,7 +123,7 @@ export function RoomChat({id, channel, visible, accountId, jump}: {
     void refresh();
     const timer = window.setInterval(() => void refresh(), 2500);
     return () => {active = false; window.clearInterval(timer);};
-  }, [id]);
+  }, [id, reportLatest]);
 
   useEffect(() => {
     const pane = viewport.current;
@@ -202,6 +214,7 @@ export function RoomChat({id, channel, visible, accountId, jump}: {
       setDraft('');
       shouldFollow.current = true;
       const incoming = await apiClient.roomMessages(id);
+      reportLatest(incoming);
       setMessages(current => merge(current, incoming));
     } catch (reason) { setActionError(reason instanceof Error ? reason.message : 'Не удалось отправить сообщение'); }
     finally { setSending(false); }

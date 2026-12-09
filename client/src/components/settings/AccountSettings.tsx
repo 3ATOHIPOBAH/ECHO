@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { DiscoveryBadge, ProfileTag, defaultTagColor } from '../ProfileTag';
 import { apiClient } from '../../services/api';
+import { prepareAvatar } from '../../services/avatar';
 
-export function AccountSettings() {
+export function AccountSettings({onProfileSaved}: {onProfileSaved: () => void}) {
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [avatar, setAvatar] = useState<string | null>(null);
@@ -38,19 +39,7 @@ export function AccountSettings() {
     setBusy(true);
     setMessage('');
     try {
-      if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024) {
-        throw new Error('Выберите PNG, JPEG или WebP до 8 МБ');
-      }
-      const image = await createImageBitmap(file);
-      try {
-        const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 144;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) throw new Error('Не удалось подготовить аватар');
-        const edge = Math.min(image.width, image.height);
-        ctx.drawImage(image, (image.width - edge) / 2, (image.height - edge) / 2, edge, edge, 0, 0, 144, 144);
-        setAvatar(canvas.toDataURL('image/png'));
-      } finally { image.close(); }
+      setAvatar(await prepareAvatar(file));
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Не удалось открыть изображение'); }
     finally { setBusy(false); }
   }
@@ -69,6 +58,7 @@ export function AccountSettings() {
       setBadge(user.discovery_badge ?? null);
       setAnnual({text: user.annual_badge, color: user.annual_badge_color});
       setMessage('Профиль сохранён');
+      onProfileSaved();
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Не удалось сохранить профиль'); }
     finally { setBusy(false); }
   }

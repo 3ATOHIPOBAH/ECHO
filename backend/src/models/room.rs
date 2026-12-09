@@ -5,6 +5,8 @@ use sqlx::FromRow;
 pub struct Room {
     pub id: String,
     pub name: String,
+    pub description: Option<String>,
+    pub avatar: Option<String>,
     pub code: String,
     pub owner_id: String,
     pub max_participants: i32,
@@ -28,6 +30,8 @@ pub struct CreateRoomRequest {
 pub struct RoomResponse {
     pub id: String,
     pub name: String,
+    pub description: Option<String>,
+    pub avatar: Option<String>,
     pub code: String,
     pub owner_id: String,
     pub max_participants: i32,

@@ -3,6 +3,12 @@ use axum::{extract::{Path, State}, Json};
 use serde::{Deserialize, Serialize};
 use crate::{error::AppError, middleware::AuthUser, repository::participant_repo, state::AppState};
 
+pub(super) fn valid_avatar(avatar: &str) -> bool {
+    avatar.len() <= 180_000 && avatar.strip_prefix("data:image/png;base64,")
+        .is_some_and(|body| body.starts_with("iVBORw0KGgo") && body.bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'=')))
+}
+
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Profile {
     id: String,
@@ -47,10 +53,7 @@ pub async fn update(
         return Err(AppError::Validation("Ник должен содержать от 3 до 32 символов".into()));
     }
     if let Some(avatar) = &input.avatar {
-        let valid = avatar.len() <= 180_000 && avatar.strip_prefix("data:image/png;base64,")
-            .is_some_and(|body| body.starts_with("iVBORw0KGgo") && body.bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'=')));
-        if !valid {
+        if !valid_avatar(avatar) {
             return Err(AppError::Validation("Аватар должен быть компактным изображением PNG".into()));
         }
     }

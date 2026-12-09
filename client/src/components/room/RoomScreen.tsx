@@ -6,6 +6,8 @@ import { Room, Track, TrackEvent, VideoQuality } from 'livekit-client';
 import { pttKeys, usePushToTalk } from '../../hooks/usePushToTalk';
 import { CallDiagnostics } from './CallDiagnostics';
 import { DeviceTest } from '../settings/DeviceTest';
+import { CallIcon } from './CallIcon';
+import './call-stage.css';
 
 interface RoomScreenProps {
   roomId: string;
@@ -14,13 +16,14 @@ interface RoomScreenProps {
   compact: boolean;
   showPeople: boolean;
   joiningCall: boolean;
+  tileMessages: Record<string, string>;
   onPauseCall: () => void;
   onJoinCall: () => void;
   onLeave: () => void;
 }
 
 export function RoomScreen({
-  roomId, roomName, call, compact, showPeople, joiningCall, onPauseCall, onJoinCall, onLeave,
+  roomId, roomName, call, compact, showPeople, joiningCall, tileMessages, onPauseCall, onJoinCall, onLeave,
 }: RoomScreenProps) {
   const [voice, setVoice] = useState<string[] | null>(null);
   const [profiles, setProfiles] = useState<Record<string, PublicProfile>>({});
@@ -49,7 +52,7 @@ export function RoomScreen({
     </span>;
   }
 
-  const [participants, setParticipants] = useState<Array<{ id: string; name: string; isMuted: boolean; isSpeaking: boolean }>>([]);
+  const [participants, setParticipants] = useState<Array<{ id: string; name: string; isMuted: boolean }>>([]);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [mic, setMic] = useState(false);
@@ -73,6 +76,8 @@ export function RoomScreen({
   const previewVideo = useRef<HTMLVideoElement>(null);
   const cameraVideo = useRef<HTMLVideoElement>(null);
   const [testDevices, setTestDevices] = useState(false);
+  const settingsDialog = useRef<HTMLDialogElement>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [selectedDevices, setSelectedDevices] = useState<Partial<Record<MediaDeviceKind, string>>>({});
 
   useEffect(() => {
@@ -131,6 +136,7 @@ export function RoomScreen({
   }
 
   useEffect(() => {
+    if (!navigator.mediaDevices) return;
     let active = true;
     const update = () => navigator.mediaDevices.enumerateDevices().then(items => {
       if (active) setDevices(items);
@@ -195,8 +201,7 @@ export function RoomScreen({
           setParticipants(prev => prev.some(p => p.id === participant.identity) ? prev : [...prev, {
             id: participant.identity,
             name: participant.name || participant.identity,
-            isMuted: false,
-            isSpeaking: false,
+            isMuted: !participant.isMicrophoneEnabled,
           }]);
         }
       },
@@ -205,11 +210,16 @@ export function RoomScreen({
           setParticipants(prev => prev.filter(p => p.id !== participant.identity));
         }
       },
+      onParticipantMicrophoneChanged: (participant) => {
+        if (mounted) setParticipants(current => current.map(peer => peer.id === participant.identity
+          ? {...peer, isMuted: !participant.isMicrophoneEnabled} : peer));
+      },
       onTrackPublished: (track, publication, participant) => {
         if (!mounted || !mediaContainer.current || elements.has(publication.trackSid)) return;
         const element = track.attach();
         if (track.kind === 'video') {
           element.className = 'mx-auto max-h-80 w-auto max-w-full rounded-lg object-contain';
+          if (publication.source === Track.Source.Camera) element.classList.add('echo-call-remote-camera');
           if (lowRef.current) publication.setVideoQuality(VideoQuality.LOW);
           if (publication.source === Track.Source.ScreenShare) {
             setScreens(current => [...current, {id: publication.trackSid, name: participant.name || participant.identity}]);
@@ -242,12 +252,13 @@ export function RoomScreen({
         remoteElements.current.delete(publication.trackSid);
       },
       onActiveSpeakersChanged: (speakers) => {
-        if (mounted) setSpeakers(speakers.map(speaker => speaker.identity));
-        if (mounted) {
-          setParticipants(prev => prev.map(p => ({
-            ...p,
-            isSpeaking: speakers.some(s => s.identity === p.id),
-          })));
+        if (!mounted) return;
+        const identities = speakers.map(speaker => speaker.identity);
+        setSpeakers(identities);
+        for (const {owner, element} of remoteElements.current.values()) {
+          if (element.classList.contains('echo-call-remote-camera')) {
+            element.dataset.speaking = String(identities.includes(owner));
+          }
         }
       },
       onConnectionDetail: detail => { if (mounted) setConnectionDetail(detail); },
@@ -368,6 +379,8 @@ export function RoomScreen({
 
   function pauseCall() {
     leaveDialog.current?.close();
+    settingsDialog.current?.close();
+    setTestDevices(false);
     setConnectionStatus('disconnected');
     setParticipants([]);
     setSpeakers([]);
@@ -392,11 +405,11 @@ export function RoomScreen({
   const displayCaptureAvailable = typeof navigator.mediaDevices?.getDisplayMedia === 'function';
   const audioOutputAvailable = 'setSinkId' in HTMLMediaElement.prototype;
   const deviceOptions = ([['audioinput', 'Микрофон'], ['videoinput', 'Камера'], ['audiooutput', 'Динамики']] as const)
-    .filter(([kind]) => !compact || kind !== 'audiooutput' || audioOutputAvailable);
-  const deviceSelects = <div className={compact ? 'grid gap-2' : 'flex flex-wrap gap-4'}>
+    .filter(([kind]) => kind !== 'audiooutput' || audioOutputAvailable);
+  const deviceSelects = <div className="grid gap-3">
     {deviceOptions.map(([kind, label]) => (
-      <label key={kind} className={compact ? 'grid gap-1 text-sm' : 'text-sm'}>{label}
-        <select className={compact ? 'w-full rounded-md bg-[#2E333B] px-2' : 'ml-2 bg-[#2E333B]'}
+      <label key={kind} className="grid gap-1 text-sm">{label}
+        <select className="w-full rounded-md bg-[#283247] px-2 py-2"
           value={selectedDevices[kind] ?? 'default'} disabled={connectionStatus !== 'connected'}
           onChange={event => {
             const deviceId = event.target.value;
@@ -412,7 +425,6 @@ export function RoomScreen({
       </label>
     ))}
   </div>;
-  const testDeviceButton = <button type="button" onClick={() => setTestDevices(true)}>Проверка устройств</button>;
 
   const idleCall = <section className="flex h-full flex-col items-center justify-center gap-4 overflow-auto p-4 text-center">
       <h2 className="text-xl font-semibold">Голосовой звонок</h2>
@@ -435,26 +447,17 @@ export function RoomScreen({
   members.sort((a, b) => Number(inVoice.has(b.id)) - Number(inVoice.has(a.id)) ||
     a.username.localeCompare(b.username, 'ru'));
 
+  const localParticipant = serviceRef.current?.getLocalParticipant();
+  const callParticipants = [
+    {id: self?.id ?? localParticipant?.identity ?? '', name: 'Вы', local: true},
+    ...participants.map(participant => ({...participant, local: false})),
+  ];
+
   return (
     <div className={'flex h-full overflow-hidden' + (compact ? ' flex-col' : '')}>
       <div className={compact
         ? (showPeople ? 'flex min-h-0 flex-1 flex-col bg-[#151B26]' : 'hidden')
         : 'flex w-48 shrink-0 flex-col border-r border-[#2E333B] bg-[#151B26] xl:w-64'}>
-        {!compact && call && <div className="p-4 flex items-center justify-between">
-          <button
-            onClick={() => leaveDialog.current?.showModal()}
-            aria-label="Выйти из звонка"
-            className="text-[#A0A4A8] hover:text-white transition-colors"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-            </svg>
-          </button>
-          <div className="flex-1 flex items-center justify-center">
-            <h2 className="text-lg font-bold">{roomName}</h2>
-          </div>
-          <div className="w-8" />
-        </div>}
         <div className="flex-1 p-4 overflow-y-auto">
           <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-[#A6B0C4]">Участники</h3>
           <ul className="space-y-2" aria-label="Участники канала">
@@ -472,7 +475,7 @@ export function RoomScreen({
                   {active && <p className="text-xs text-green-300">Онлайн · В звонке</p>}
                   {remote && <>
                     <input aria-label={`Громкость: ${profile.username}`} type="range" min="0" max="100"
-                      className="w-full" value={levels[profile.id]?.volume ?? 100}
+                      className="w-full accent-[#9A83F2]" value={levels[profile.id]?.volume ?? 100}
                       onChange={event => updatePlayback(profile.id, {volume: Number(event.target.value)})} />
                     <label className="block text-xs">
                       <input type="checkbox" checked={levels[profile.id]?.video ?? true}
@@ -481,47 +484,40 @@ export function RoomScreen({
                     <p className="text-xs text-[#A6B0C4]">{speaking ? 'Говорит' : remote.isMuted ? 'Микрофон выкл' : 'Микрофон включён'}</p>
                   </>}
                 </div>
-                {remote && <button type="button" aria-label={`Звук участника ${profile.username}`}
+                {remote && <button type="button" className="echo-call-control shrink-0" aria-label={`Звук участника ${profile.username}`}
                   aria-pressed={levels[profile.id]?.muted ?? false}
                   onClick={() => updatePlayback(profile.id, {muted: !levels[profile.id]?.muted})}
-                  title="Выключить звук у себя">🔇</button>}
+                  title={levels[profile.id]?.muted ? 'Включить звук у себя' : 'Выключить звук у себя'}>
+                  <CallIcon name="headphones" off={levels[profile.id]?.muted} />
+                </button>}
               </li>;
             })}
           </ul>
         </div>
-        {!compact && call && <div className="p-4 border-t border-[#2E333B]">
-          <button
-            onClick={() => leaveDialog.current?.showModal()}
-            className="w-full py-3 rounded-lg bg-[#FF4757] text-white font-medium hover:bg-[#FF6B81] transition-colors flex items-center justify-center gap-2"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-            </svg>
-            Выйти из звонка
-          </button>
-        </div>}
       </div>
       {!call ? <div className={compact && showPeople ? 'hidden' : 'min-h-0 flex-1'}>{idleCall}</div> :
-      <div className={'flex min-w-0 flex-col bg-[#101622] ' + (compact && showPeople ? 'shrink-0' : 'min-h-0 flex-1')}>
+      <div className={'echo-call-stage flex min-w-0 flex-col ' + (compact && showPeople ? 'shrink-0' : 'min-h-0 flex-1')}>
         <div className={compact && showPeople ? 'hidden' : 'min-h-0 flex-1 overflow-y-auto p-4'}>
           <div className="mx-auto w-full max-w-4xl text-center">
-            {!compact && <h2 className="text-3xl font-bold text-white mb-4">{roomName}</h2>}
-            {compact && <p role="status" className="mb-3 text-sm text-[#A6B0C4]">
+            <h2 className="mb-2 text-xl font-bold">{roomName}</h2>
+            <p role="status" className="mb-4 text-sm text-[#C3BDD5]">
               {connectionStatus === 'connected' ? 'Подключено' : connectionStatus === 'connecting' ? 'Подключение…' : 'Нет соединения'}
-            </p>}
-            <CallDiagnostics room={serviceRef.current?.getRoom() ?? null} status={connectionStatus} reason={connectionDetail} />
+            </p>
             {screens.length > 0 && <div className="my-3 flex flex-wrap justify-center gap-2" aria-label="Демонстрации">
               {screens.map(screen => <div key={screen.id} className="rounded bg-[#192334] px-3 py-2 text-sm">
                 <button type="button" aria-pressed={pinned === screen.id}
+                  className="echo-call-control" aria-label={pinned === screen.id ? 'Открепить показ' : 'Закрепить показ'}
+                  title={pinned === screen.id ? 'Открепить показ' : 'Закрепить показ'}
                   onClick={() => setPinned(current => current === screen.id ? null : screen.id)}>
-                  {pinned === screen.id ? 'Открепить' : 'Закрепить'} · {profiles[remoteElements.current.get(screen.id)?.owner ?? '']?.username ?? screen.name}
+                  <CallIcon name="pin" />
                 </button>
-                <button className="ml-2" type="button" onClick={() => void mediaAction(async () => {
+                <button className="echo-call-control ml-2" type="button" aria-label="Показ на весь экран" title="Показ на весь экран" onClick={() => void mediaAction(async () => {
                   const media = remoteElements.current.get(screen.id)?.element;
                   if (!media?.requestFullscreen) throw new Error('Полноэкранный просмотр здесь недоступен');
                   setPinned(screen.id);
                   await media.requestFullscreen();
-                })}>На весь экран</button>
+                })}><CallIcon name="fullscreen" /></button>
+                <span className="ml-2">{profiles[remoteElements.current.get(screen.id)?.owner ?? '']?.username ?? screen.name}</span>
               </div>)}
             </div>}
             <div ref={mediaContainer} className={compact ? 'grid grid-cols-1 gap-2' : undefined} />
@@ -529,89 +525,96 @@ export function RoomScreen({
               <video ref={previewVideo} autoPlay muted playsInline className="max-h-64 w-full rounded-lg bg-black object-contain" />
               <figcaption className="text-sm text-[#A0A4A8]">Предпросмотр вашей демонстрации</figcaption>
             </figure>}
-            <p className="text-[#A0A4A8] mb-3">
-              {participants.length} участник(ов) в комнате
-            </p>
-            {camera && connectionStatus === 'connected' && (
-              <figure className="mx-auto my-3 w-full max-w-52">
-                <video ref={cameraVideo} autoPlay muted playsInline
-                  className="aspect-video w-full rounded-lg bg-black object-cover" />
-                <figcaption className="mt-1 text-xs text-[#A0A4A8]">Ваша камера</figcaption>
-              </figure>
-            )}
-            <div className="flex flex-wrap justify-center gap-2 text-xs">
-              {connectionStatus === 'connected' && (
-                <span className="rounded-full bg-[#1A1D23] px-3 py-1 text-[#D2D5DB]">
-                  {mic ? 'Микрофон включён' : 'Микрофон выключен'}
-                </span>
-              )}
-              {isScreenSharing && (
-                <span className="rounded-full bg-[#6C5CE7]/20 px-3 py-1 text-[#DDD6FE]">
-                  Идёт демонстрация экрана
-                </span>
-              )}
-            </div>
+            {connectionStatus === 'connected' && <ul className="echo-call-tiles" aria-label="Участники звонка">
+              {callParticipants.map(participant => {
+                const profile = participant.local ? (self && profiles[self.id]) ?? self : profiles[participant.id];
+                const name = profile?.username ?? participant.name;
+                const speaking = speakers.includes(participant.id);
+                return <li key={participant.id} className="echo-call-tile" data-speaking={speaking}
+                  data-camera={participant.local && camera}
+                  aria-label={speaking ? `${name} говорит` : name}>
+                  {participant.local && camera ? <video ref={cameraVideo} autoPlay muted playsInline
+                    className="echo-call-tile-video" aria-label="Ваша камера" /> :
+                    <span className="echo-call-avatar" aria-hidden="true">
+                      {profile?.avatar ? <img src={profile.avatar} alt="" /> : Array.from(name)[0]?.toUpperCase()}
+                    </span>}
+                  {tileMessages[participant.id] && <span className="echo-call-tile-message" aria-hidden="true">{tileMessages[participant.id]}</span>}
+                  <span className="echo-call-tile-name truncate">{name}{participant.local && ' · Вы'}</span>
+                </li>;
+              })}
+            </ul>}
           </div>
         </div>
-        <div className={'shrink-0 space-y-3 border-t border-[#2E333B] ' +
-          (compact ? 'max-h-[52dvh] overflow-y-auto bg-[#151B26] px-3 py-2' : 'p-4')}>
-          <div className={compact ? 'grid grid-cols-3 gap-1.5' : 'flex flex-wrap gap-3'}>
-            <button type="button" aria-pressed={mic} className={compact ? 'echo-call-button' : undefined}
+        <div className="shrink-0 border-t border-[#403a55] bg-[#161d2e] p-3">
+          <div className="echo-call-toolbar" aria-label="Управление звонком">
+            <button type="button" className="echo-call-control" aria-pressed={mic} data-off={!mic}
+              aria-label={mic ? 'Выключить микрофон' : 'Включить микрофон'}
+              title={ptt ? 'Микрофоном управляет Push-to-Talk' : mic ? 'Выключить микрофон' : 'Включить микрофон'}
               disabled={connectionStatus !== 'connected' || ptt} onClick={() => void mediaAction(() => toggleDevice('microphone'))}>
-              Микрофон <span>{mic ? 'вкл' : 'выкл'}</span>
+              <CallIcon name="microphone" off={!mic} />
             </button>
-            <button type="button" aria-pressed={deafened} onClick={toggleDeafen}>
-              {deafened ? 'Включить звук звонка' : 'Не слышать звонок'}
+            <button type="button" className="echo-call-control" aria-pressed={deafened} data-off={deafened}
+              aria-label={deafened ? 'Включить звук звонка' : 'Выключить звук звонка'}
+              title={deafened ? 'Включить звук звонка' : 'Выключить звук звонка'} onClick={toggleDeafen}>
+              <CallIcon name="headphones" off={deafened} />
             </button>
-            <button type="button" aria-pressed={camera} className={compact ? 'echo-call-button' : undefined}
+            <button type="button" className="echo-call-control" aria-pressed={camera} data-off={!camera}
+              aria-label={camera ? 'Выключить камеру' : 'Включить камеру'}
+              title={camera ? 'Выключить камеру' : 'Включить камеру'}
               disabled={connectionStatus !== 'connected'} onClick={() => void mediaAction(() => toggleDevice('camera'))}>
-              Камера <span>{camera ? 'вкл' : 'выкл'}</span>
+              <CallIcon name="camera" off={!camera} />
             </button>
-            {compact && <button type="button" className="echo-call-button echo-leave" aria-label="Выйти из звонка"
-              onClick={() => leaveDialog.current?.showModal()}>Выйти</button>}
-            {!compact && <>
-              <button type="button" disabled={connectionStatus !== 'connected' || sharePending}
-                onClick={() => void mediaAction(toggleShare)}>{isScreenSharing ? 'Остановить показ' : 'Показать экран'}</button>
-              <label><input type="checkbox" checked={isScreenSharing ? publishedAudio : shareAudio} disabled={sharePending}
-                onChange={event => void mediaAction(() => toggleShareAudio(event.target.checked))} /> Звук демонстрации</label>
-              {testDeviceButton}
-            </>}
+            {displayCaptureAvailable && <button type="button" className="echo-call-control" aria-pressed={isScreenSharing}
+              aria-label={isScreenSharing ? 'Остановить показ' : 'Показать экран'}
+              title={isScreenSharing ? 'Остановить показ' : 'Показать экран'}
+              disabled={connectionStatus !== 'connected' || sharePending} onClick={() => void mediaAction(toggleShare)}>
+              <CallIcon name="screen" />
+            </button>}
+            <button type="button" className="echo-call-control" aria-label="Настройки звонка" title="Настройки звонка"
+              onClick={() => {setSettingsOpen(true); settingsDialog.current?.showModal();}}><CallIcon name="settings" /></button>
+            <button type="button" className="echo-call-control echo-call-end" aria-label="Выйти из звонка" title="Выйти из звонка"
+              onClick={() => leaveDialog.current?.showModal()}><CallIcon name="leave" /></button>
           </div>
-          <details className="rounded-lg bg-[#1D2535] px-3 py-1 text-sm">
-            <summary>Управление звуком и сетью</summary>
-            <label className="block"><input type="checkbox" checked={ptt} onChange={event => {
-              setPtt(event.target.checked);
-              localStorage.setItem('echo-ptt-enabled', String(event.target.checked));
-            }} /> Push-to-Talk</label>
-            {ptt && <label className="block">Клавиша <select value={pttKey} onChange={event => {
-              setPttKey(event.target.value);
-              localStorage.setItem('echo-ptt-key', event.target.value);
-            }}>{pttKeys.map(key => <option key={key.code} value={key.code}>{key.label}</option>)}</select></label>}
-            {pttError && <p role="alert">{pttError}</p>}
-            <label className="block"><input type="checkbox" checked={lowBandwidth}
-              onChange={event => changeBandwidth(event.target.checked)} /> Режим слабой сети</label>
-          </details>
-          {compact ? <details className="rounded-lg bg-[#1D2535] px-3">
-            <summary className="cursor-pointer">Устройства{displayCaptureAvailable ? ' и показ экрана' : ''}</summary>
-            <div className="space-y-2 pb-2">
-              {deviceSelects}
-              <div className="flex flex-wrap gap-x-3">
-                {testDeviceButton}
-                {displayCaptureAvailable && <>
-                  <button type="button" disabled={connectionStatus !== 'connected' || sharePending}
-                    onClick={() => void mediaAction(toggleShare)}>{isScreenSharing ? 'Остановить показ' : 'Показать экран'}</button>
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={isScreenSharing ? publishedAudio : shareAudio} disabled={sharePending}
-                      onChange={event => void mediaAction(() => toggleShareAudio(event.target.checked))} /> Звук демонстрации
-                  </label>
-                </>}
-              </div>
-            </div>
-          </details> : deviceSelects}
-          {testDevices && <DeviceTest cameraId={selectedDevices.videoinput} microphoneId={selectedDevices.audioinput} onClose={() => setTestDevices(false)} />}
-          {mediaError && <p role="alert" className="text-red-300">{mediaError}</p>}
+          {mediaError && !settingsOpen && <p role="alert" className="mt-2 text-center text-sm text-red-300">{mediaError}</p>}
         </div>
       </div>}
+      <dialog ref={settingsDialog} aria-labelledby="echo-call-settings-title" onClose={() => setSettingsOpen(false)}
+        className="max-h-[85dvh] w-[calc(100%-2rem)] max-w-md overflow-auto rounded-2xl border border-[#584976] bg-[#1C2237] p-5 text-white backdrop:bg-black/70">
+        {settingsOpen && <div className="space-y-4">
+          <header className="flex items-center justify-between gap-3">
+            <h2 id="echo-call-settings-title" className="text-lg font-semibold">Настройки звонка</h2>
+            <button type="button" onClick={() => settingsDialog.current?.close()}>Закрыть</button>
+          </header>
+          {deviceSelects}
+          <button type="button" className="rounded-lg bg-[#312A51] px-3 py-2 text-sm" onClick={() => {
+            settingsDialog.current?.close();
+            setTestDevices(true);
+          }}>Проверка устройств</button>
+          {displayCaptureAvailable && <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={isScreenSharing ? publishedAudio : shareAudio} disabled={sharePending}
+              onChange={event => void mediaAction(() => toggleShareAudio(event.target.checked))} /> Звук демонстрации
+          </label>}
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ptt} onChange={event => {
+            setPtt(event.target.checked);
+            localStorage.setItem('echo-ptt-enabled', String(event.target.checked));
+          }} /> Push-to-Talk</label>
+          {ptt && <label className="block text-sm">Клавиша <select className="rounded bg-[#283247] p-1" value={pttKey} onChange={event => {
+            setPttKey(event.target.value);
+            localStorage.setItem('echo-ptt-key', event.target.value);
+          }}>{pttKeys.map(key => <option key={key.code} value={key.code}>{key.label}</option>)}</select></label>}
+          {pttError && <p role="alert" className="text-sm text-red-300">{pttError}</p>}
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={lowBandwidth}
+            onChange={event => changeBandwidth(event.target.checked)} /> Режим слабой сети</label>
+          <CallDiagnostics room={serviceRef.current?.getRoom() ?? null} status={connectionStatus} reason={connectionDetail} />
+          {mediaError && <p role="alert" className="text-sm text-red-300">{mediaError}</p>}
+        </div>}
+      </dialog>
+      {testDevices && call && <DeviceTest cameraId={selectedDevices.videoinput} microphoneId={selectedDevices.audioinput}
+        onClose={() => {
+          setTestDevices(false);
+          setSettingsOpen(true);
+          settingsDialog.current?.showModal();
+        }} />}
       <dialog ref={leaveDialog} aria-labelledby="echo-leave-title"
         className="w-[calc(100%-2rem)] max-w-sm rounded-xl border border-[#354157] bg-[#192334] p-5 text-white backdrop:bg-black/70">
         <h2 id="echo-leave-title" className="font-semibold">Выйти из звонка?</h2>

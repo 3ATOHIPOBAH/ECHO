@@ -1,0 +1,2 @@
+ALTER TABLE rooms ADD COLUMN description TEXT;
+ALTER TABLE rooms ADD COLUMN avatar TEXT;

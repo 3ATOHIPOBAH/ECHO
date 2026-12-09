@@ -31,6 +31,8 @@ pub async fn create_room(
         "room": RoomResponse {
             id: room.id,
             name: room.name,
+            description: room.description,
+            avatar: room.avatar,
             code: room.code,
             owner_id: room.owner_id,
             max_participants: room.max_participants,
@@ -53,6 +55,8 @@ pub async fn list_rooms(
         RoomResponse {
             id: r.id,
             name: r.name,
+            description: r.description,
+            avatar: r.avatar,
             code: r.code,
             owner_id: r.owner_id,
             max_participants: r.max_participants,
@@ -84,6 +88,8 @@ pub async fn get_room(
         "room": RoomResponse {
             id: room.id,
             name: room.name,
+            description: room.description,
+            avatar: room.avatar,
             code: room.code,
             owner_id: room.owner_id,
             max_participants: room.max_participants,
@@ -226,6 +232,8 @@ pub(crate) async fn join_allowed(
         "room": RoomResponse {
             id: room.id,
             name: room.name,
+            description: room.description,
+            avatar: room.avatar,
             code: room.code,
             owner_id: room.owner_id,
             max_participants: room.max_participants,

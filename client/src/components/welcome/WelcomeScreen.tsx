@@ -1,12 +1,17 @@
 import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
 import { useEffect, useState, type FormEvent } from 'react';
+import { isTauri } from '@tauri-apps/api/core';
+import echoIcon from '../../../echo-icon.svg';
+import './web-sign-in.css';
 import { apiClient, serverAddress, saveServerAddress, usesHostedServer, type Friend, type RoomEntry, type RoomInfo, type ChannelInvitation, type ChannelUnread } from '../../services/api';
 
 const field = 'w-full min-w-0 rounded-lg border border-[#2E333B] bg-[#1A1D23] px-4 py-3';
 const button = 'rounded-lg bg-[#6C5CE7] px-4 py-3 font-semibold disabled:opacity-50';
 
-export function WelcomeScreen({ onRoom, unread, onSignOut }: {
-  onRoom: (room: RoomEntry) => void; unread: ChannelUnread[]; onSignOut: () => void;
+export function WelcomeScreen({ onRoom, unread, onSessionChange, switchingAccount, onBusyChange }: {
+  onRoom: (room: RoomEntry) => void; unread: ChannelUnread[]; onSessionChange: (signedIn: boolean) => void;
+  switchingAccount: boolean;
+  onBusyChange: (busy: boolean) => void;
 }) {
   const [server, setServer] = useState(serverAddress);
   const [serverReachable, setServerReachable] = useState(false);
@@ -15,24 +20,25 @@ export function WelcomeScreen({ onRoom, unread, onSignOut }: {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'rooms' | 'friends'>('rooms');
+  const [friendsOpen, setFriendsOpen] = useState(false);
   const [invitations, setInvitations] = useState<ChannelInvitation[]>([]);
   const [channels, setChannels] = useState<RoomInfo[]>([]);
   const [inviteLink, setInviteLink] = useState(() => new URLSearchParams(location.hash.slice(1)).get('invite') ?? '');
   const [invitePending, setInvitePending] = useState(false);
   const [friends, setFriends] = useState<Friend[]>([]);
 
+  useEffect(() => { onSessionChange(signedIn); }, [signedIn, onSessionChange]);
+
   useEffect(() => {
     if (!signedIn) return;
     let active = true;
     const refresh = async () => {
       try {
-        if (tab === 'rooms') {
-          const { rooms } = await apiClient.listRooms();
-          if (active) setChannels(rooms.filter(room => room.is_permanent));
-          const pending = await apiClient.channelInvitations();
-          if (active) setInvitations(pending);
-        } else {
+        const { rooms } = await apiClient.listRooms();
+        if (active) setChannels(rooms.filter(room => room.is_permanent));
+        const pending = await apiClient.channelInvitations();
+        if (active) setInvitations(pending);
+        if (friendsOpen) {
           const list = await apiClient.listFriends();
           if (active) setFriends(list);
         }
@@ -43,11 +49,12 @@ export function WelcomeScreen({ onRoom, unread, onSignOut }: {
     void refresh();
     const timer = window.setInterval(() => void refresh(), 5000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [signedIn, tab]);
+  }, [signedIn, friendsOpen]);
 
   async function run(action: () => Promise<void>) {
-    if (busy) return;
+    if (busy || switchingAccount) return;
     setBusy(true);
+    onBusyChange(true);
     setError('');
     try { await action(); }
     catch (reason) {
@@ -60,7 +67,10 @@ export function WelcomeScreen({ onRoom, unread, onSignOut }: {
       } else {
         setError(reason instanceof Error ? reason.message : 'Запрос не выполнен');
       }
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+      onBusyChange(false);
+    }
   }
 
   function submit(event: FormEvent<HTMLFormElement>, action: (fields: FormData) => Promise<void>) {
@@ -74,19 +84,27 @@ export function WelcomeScreen({ onRoom, unread, onSignOut }: {
     setFriends(await apiClient.listFriends());
   }
 
+  const webSignIn = !signedIn && !isTauri();
+
   return (
-    <main className="echo-welcome flex min-h-full items-center justify-center bg-[#101622] p-6 text-white">
-      <div className="w-full max-w-md space-y-5">
+    <main className={'echo-welcome flex min-h-full items-center justify-center bg-[#101622] p-6 text-white' + (webSignIn ? ' echo-web-sign-in' : signedIn ? ' echo-home' : '')}>
+      {webSignIn && <aside className="echo-sign-in-intro">
+        <div className="echo-sign-in-brand"><img src={echoIcon} alt="" width="40" height="40" /> ECHO</div>
+        <div>
+          <p className="echo-sign-in-headline">На связи<br />со своими.</p>
+          <p className="echo-sign-in-summary">Голосовые комнаты, чат и демонстрация экрана прямо в браузере.</p>
+        </div>
+        <div className="echo-sign-in-wave" aria-hidden="true">
+          {[18, 30, 22, 46, 34, 60, 84, 56, 106, 72, 48, 68, 34, 46, 26, 34, 18].map((height, index) =>
+            <span key={index} style={{ height }} />)}
+        </div>
+      </aside>}
+      <div className={'w-full max-w-md space-y-5' + (webSignIn ? ' echo-sign-in-card' : signedIn ? ' echo-home-card' : '')}>
         <header className="text-center">
-          <h1 className="text-3xl font-bold">ECHO</h1>
-          <p className="mt-2 text-[#A0A4A8]">Голосовые комнаты</p>
+          <h1 className="text-3xl font-bold">{webSignIn ? (registering ? 'Создать аккаунт' : 'Войти в ECHO') : signedIn ? 'Общение' : 'ECHO'}</h1>
+          <p className="mt-2 text-[#A0A4A8]">{webSignIn ? (registering ? 'Укажите почту, ник и пароль.' : 'Введите почту и пароль.') : signedIn ? null : 'Голосовые комнаты'}</p>
         </header>
         {signedIn ? <>
-          <nav aria-label="Разделы ECHO" className="flex gap-4">
-            <button type="button" aria-pressed={tab === 'rooms'} onClick={() => {setTab('rooms'); setError('');}}>Комнаты</button>
-            <button type="button" aria-pressed={tab === 'friends'} onClick={() => {setTab('friends'); setError('');}}>Друзья</button>
-          </nav>
-          {tab === 'rooms' ? <>
             <details open={inviteLink ? true : undefined} className="rounded-lg bg-[#192334] p-3">
               <summary>Приглашение по ссылке</summary>
               <form className="mt-2 flex flex-wrap gap-2" onSubmit={event => submit(event, async () => {
@@ -116,7 +134,7 @@ export function WelcomeScreen({ onRoom, unread, onSignOut }: {
               const name = String(fields.get('name')).trim();
               if (!name) throw new Error('Укажите название комнаты');
               const permanent = fields.get('permanent') === 'on';
-              const { room } = await apiClient.createRoom(name, 20, true, permanent);
+              const { room } = await apiClient.createRoom(name, 20, false, permanent);
               if (permanent) setChannels(previous => [room, ...previous.filter(item => item.id !== room.id)]);
               else onRoom(await apiClient.enterRoom(room.id));
             })}>
@@ -125,7 +143,10 @@ export function WelcomeScreen({ onRoom, unread, onSignOut }: {
                   className={field} maxLength={100} required />
                 <button className={button} disabled={busy}>Создать</button>
               </div>
-              <label className="block text-sm"><input name="permanent" type="checkbox" /> Постоянный канал</label>
+              <label className="echo-home-toggle">
+                <input name="permanent" type="checkbox" role="switch" />
+                <span aria-hidden="true" /> Постоянный канал
+              </label>
             </form>
             {!!invitations.length && <section aria-label="Приглашения" className="space-y-2">
               <h2 className="font-semibold">Приглашения</h2>
@@ -138,22 +159,65 @@ export function WelcomeScreen({ onRoom, unread, onSignOut }: {
                 })}>Отклонить</button>
               </div>)}
             </section>}
-            <section aria-label="Постоянные каналы" className="space-y-2">
-              <h2 className="font-semibold">Постоянные каналы</h2>
-              {!channels.length && <p className="text-sm text-[#A0A4A8]">Каналов пока нет.</p>}
-              {channels.map(channel => <button key={channel.id} type="button" disabled={busy}
-                onClick={() => void run(async () => onRoom(await apiClient.enterRoom(channel.id)))}
-                className="flex w-full items-center gap-2 rounded-lg bg-[#1A1D23] px-4 py-2 text-left">
-                <span className="min-w-0 flex-1 truncate">{channel.name}</span>
-                {unread.filter(entry => entry.id === channel.id).map(entry => <span key={entry.id}
-                  className="shrink-0 rounded bg-[#443963] px-2 text-sm text-white">
-                  <span aria-label={`Непрочитанных: ${entry.unread}`}>{entry.unread}</span>
-                  {entry.mentions > 0 && <span className="ml-1 text-[#FFC8DE]" aria-label={`Упоминаний и ответов: ${entry.mentions}`}>@{entry.mentions}</span>}
-                </span>)}
-              </button>)}
-            </section>
-          </> : <section aria-label="Друзья" className="space-y-3">
-            <form className="flex gap-2" onSubmit={event => submit(event, async fields => {
+        </> : <>
+          {!usesHostedServer && <details className="rounded-lg bg-[#1A1D23] p-3">
+            <summary className="cursor-pointer">Сервер ECHO</summary>
+            <form className="mt-2 flex flex-wrap gap-2" onSubmit={event => submit(event, async () => {
+              setServerReachable(false);
+              saveServerAddress(server);
+              setServer(serverAddress());
+              onSessionChange(false);
+              await apiClient.checkServer();
+              setServerReachable(true);
+            })}>
+              <input aria-label="Адрес сервера ECHO" value={server} onChange={event => {
+                setServerReachable(false);
+                setServer(event.target.value);
+              }} className={field} />
+              <button className={button} disabled={busy}>Сохранить и проверить</button>
+            </form>
+            {serverReachable && <p role="status" className="mt-2 text-sm text-green-300">Сервер ECHO отвечает.</p>}
+          </details>}
+          <form className="space-y-3" onSubmit={event => submit(event, async fields => {
+            const email = String(fields.get('email')).trim();
+            const password = String(fields.get('password'));
+            if (registering) await apiClient.register(email, String(fields.get('username')).trim(), password);
+            await apiClient.login(email, password, fields.has('remember'));
+            setSignedIn(true);
+          })}>
+            {webSignIn && <label htmlFor="echo-email">Почта</label>}
+            <input id="echo-email" name="email" type="email" aria-label="Почта" placeholder={webSignIn ? 'name@example.com' : 'Почта'} autoComplete="email" className={field} required />
+            {registering && <>
+              {webSignIn && <label htmlFor="echo-username">Ник</label>}
+              <input id="echo-username" name="username" aria-label="Ник" placeholder="Ник" autoComplete="username" className={field} required />
+            </>}
+            {webSignIn && <label htmlFor="echo-password">Пароль</label>}
+            <div className="relative">
+              <input id="echo-password" name="password" type={showPassword ? 'text' : 'password'} aria-label="Пароль" placeholder="Пароль"
+                autoComplete={registering ? 'new-password' : 'current-password'} className={field + ' pr-28'} required />
+              <button type="button" aria-pressed={showPassword}
+                className="absolute inset-y-0 right-3 text-sm text-[#D2D5DB]"
+                onClick={() => setShowPassword(value => !value)}>
+                {showPassword ? 'Скрыть' : 'Показать'}
+              </button>
+            </div>
+            <label className="echo-home-toggle text-[#C3B9D7]">
+              <input name="remember" type="checkbox" role="switch" />
+              <span aria-hidden="true" /> Сохранить вход
+            </label>
+            <button type="submit" className={button + (webSignIn ? ' echo-sign-in-submit' : '')} disabled={busy || switchingAccount}>{busy || switchingAccount ? 'Подождите…' : registering ? 'Зарегистрироваться' : 'Войти в ECHO'}</button>
+          </form>
+          <button type="button" className={webSignIn ? 'echo-sign-in-switch' : undefined} disabled={busy} onClick={() => {setRegistering(!registering); setShowPassword(false); setError('');}}>
+            {registering ? 'У меня есть аккаунт' : 'Создать аккаунт'}
+          </button>
+        </>}
+        {error && <p role="alert" className="text-sm text-[#FF737F]">{error}</p>}
+      </div>
+      {signedIn && <aside className="echo-home-sidebar" aria-label="Друзья и каналы">
+        <details className="echo-friends-menu" onToggle={event => setFriendsOpen(event.currentTarget.open)}>
+          <summary>Друзья</summary>
+          <div className="mt-3 space-y-3">
+            <form className="flex flex-wrap gap-2" onSubmit={event => submit(event, async fields => {
               await apiClient.requestFriend(String(fields.get('username')).trim());
               setFriends(await apiClient.listFriends());
             })}>
@@ -171,61 +235,29 @@ export function WelcomeScreen({ onRoom, unread, onSignOut }: {
                 {friend.status === 'friend' ? 'Удалить' : friend.status === 'incoming' ? 'Отклонить' : 'Отозвать'}
               </button>
             </div>)}
-          </section>}
-          <button type="button" disabled={busy} onClick={() => {
-            apiClient.clearToken();
-            onSignOut();
-            setSignedIn(false);
-            setRegistering(false);
-            setChannels([]);
-            setInvitations([]);
-            setFriends([]);
-            setError('');
-          }}>Сменить аккаунт</button>
-        </> : <>
-          {!usesHostedServer && <details className="rounded-lg bg-[#1A1D23] p-3">
-            <summary className="cursor-pointer">Сервер ECHO</summary>
-            <form className="mt-2 flex flex-wrap gap-2" onSubmit={event => submit(event, async () => {
-              setServerReachable(false);
-              saveServerAddress(server);
-              setServer(serverAddress());
-              await apiClient.checkServer();
-              setServerReachable(true);
-            })}>
-              <input aria-label="Адрес сервера ECHO" value={server} onChange={event => {
-                setServerReachable(false);
-                setServer(event.target.value);
-              }} className={field} />
-              <button className={button} disabled={busy}>Сохранить и проверить</button>
-            </form>
-            {serverReachable && <p role="status" className="mt-2 text-sm text-green-300">Сервер ECHO отвечает.</p>}
-          </details>}
-          <form className="space-y-3" onSubmit={event => submit(event, async fields => {
-            const email = String(fields.get('email')).trim();
-            const password = String(fields.get('password'));
-            if (registering) await apiClient.register(email, String(fields.get('username')).trim(), password);
-            await apiClient.login(email, password);
-            setSignedIn(true);
-          })}>
-            <input name="email" type="email" aria-label="Почта" placeholder="Почта" autoComplete="email" className={field} required />
-            {registering && <input name="username" aria-label="Ник" placeholder="Ник" autoComplete="username" className={field} required />}
-            <div className="relative">
-              <input name="password" type={showPassword ? 'text' : 'password'} aria-label="Пароль" placeholder="Пароль"
-                autoComplete={registering ? 'new-password' : 'current-password'} className={field + ' pr-28'} required />
-              <button type="button" aria-pressed={showPassword}
-                className="absolute inset-y-0 right-3 text-sm text-[#D2D5DB]"
-                onClick={() => setShowPassword(value => !value)}>
-                {showPassword ? 'Скрыть' : 'Показать'}
-              </button>
-            </div>
-            <button className={button} disabled={busy}>{busy ? 'Подождите…' : registering ? 'Зарегистрироваться' : 'Войти в ECHO'}</button>
-          </form>
-          <button type="button" disabled={busy} onClick={() => {setRegistering(!registering); setShowPassword(false); setError('');}}>
-            {registering ? 'У меня есть аккаунт' : 'Создать аккаунт'}
-          </button>
-        </>}
-        {error && <p role="alert" className="text-sm text-[#FF737F]">{error}</p>}
-      </div>
+          </div>
+        </details>
+        <section aria-label="Постоянные каналы" className="echo-channel-list space-y-2">
+          <h2 className="font-semibold">Постоянные каналы</h2>
+          {!channels.length && <p className="text-sm text-[#A0A4A8]">Каналов пока нет.</p>}
+          {channels.map(channel => <button key={channel.id} type="button" disabled={busy}
+            onClick={() => void run(async () => onRoom(await apiClient.enterRoom(channel.id)))}
+            className="echo-channel-item">
+            <span className="echo-channel-avatar" aria-hidden="true">
+              {channel.avatar ? <img src={channel.avatar} alt="" /> : Array.from(channel.name).slice(0, 2).join('').toUpperCase()}
+            </span>
+            <span className="min-w-0 flex-1">
+              <strong className="echo-channel-name">{channel.name}</strong>
+              {channel.description && <span className="echo-channel-description">{channel.description}</span>}
+            </span>
+            {unread.filter(entry => entry.id === channel.id).map(entry => <span key={entry.id}
+              className="shrink-0 rounded bg-[#443963] px-2 text-sm text-white">
+              <span aria-label={`Непрочитанных: ${entry.unread}`}>{entry.unread}</span>
+              {entry.mentions > 0 && <span className="ml-1 text-[#FFC8DE]" aria-label={`Упоминаний и ответов: ${entry.mentions}`}>@{entry.mentions}</span>}
+            </span>)}
+          </button>)}
+        </section>
+      </aside>}
     </main>
   );
 }

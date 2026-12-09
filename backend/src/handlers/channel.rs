@@ -239,6 +239,8 @@ pub async fn download(
 pub struct Settings {
     name: String,
     is_public: bool,
+    description: Option<String>,
+    avatar: Option<String>,
 }
 
 pub async fn settings(
@@ -249,12 +251,23 @@ pub async fn settings(
     if !(1..=100).contains(&name.chars().count()) || name.chars().any(char::is_control) {
         return Err(AppError::Validation("Укажите название канала до 100 символов".into()));
     }
-    let result = sqlx::query(
-        "UPDATE rooms SET name = ?, is_public = ?, updated_at = datetime('now')
-         WHERE id = ? AND owner_id = ? AND is_active = 1 AND is_permanent = 1",
-    ).bind(name).bind(input.is_public).bind(room).bind(user.id).execute(&state.db).await?;
-    if result.rows_affected() != 1 { return Err(AppError::Forbidden); }
-    Ok(Json(Settings {name: name.into(), is_public: input.is_public}))
+    let description = input.description.as_deref().map(str::trim);
+    if description.is_some_and(|text| text.chars().count() > 160 ||
+        text.chars().any(|ch| ch.is_control() && ch != '\n' && ch != '\r')) {
+        return Err(AppError::Validation("Укажите описание до 160 символов".into()));
+    }
+    if input.avatar.as_deref().is_some_and(|avatar|
+        !avatar.is_empty() && !crate::handlers::profile::valid_avatar(avatar)) {
+        return Err(AppError::Validation("Аватар должен быть компактным изображением PNG".into()));
+    }
+    let (description, avatar) = sqlx::query_as::<_, (Option<String>, Option<String>)>(
+        "UPDATE rooms SET name = ?, is_public = ?, description = NULLIF(COALESCE(?, description), ''),
+         avatar = NULLIF(COALESCE(?, avatar), ''), updated_at = datetime('now')
+         WHERE id = ? AND owner_id = ? AND is_active = 1 AND is_permanent = 1
+         RETURNING description, avatar",
+    ).bind(name).bind(input.is_public).bind(description).bind(&input.avatar)
+        .bind(room).bind(user.id).fetch_optional(&state.db).await?.ok_or(AppError::Forbidden)?;
+    Ok(Json(Settings {name: name.into(), is_public: input.is_public, description, avatar}))
 }
 
 #[derive(Deserialize)]
