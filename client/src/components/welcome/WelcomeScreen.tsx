@@ -1,7 +1,7 @@
 import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
 import { useEffect, useState, type FormEvent } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
-import echoIcon from '../../../echo-icon.svg';
+import echoIcon from '../../../../docs/brand/echo-mark.png';
 import './web-sign-in.css';
 import { apiClient, serverAddress, saveServerAddress, usesHostedServer, type Friend, type RoomEntry, type RoomInfo, type ChannelInvitation, type ChannelUnread } from '../../services/api';
 
@@ -89,7 +89,7 @@ export function WelcomeScreen({ onRoom, unread, onSessionChange, switchingAccoun
   return (
     <main className={'echo-welcome flex min-h-full items-center justify-center bg-[#101622] p-6 text-white' + (webSignIn ? ' echo-web-sign-in' : signedIn ? ' echo-home' : '')}>
       {webSignIn && <aside className="echo-sign-in-intro">
-        <div className="echo-sign-in-brand"><img src={echoIcon} alt="" width="40" height="40" /> ECHO</div>
+        <div className="echo-sign-in-brand"><img className="rounded-lg" src={echoIcon} alt="" width="40" height="40" /> ECHO</div>
         <div>
           <p className="echo-sign-in-headline">На связи<br />со своими.</p>
           <p className="echo-sign-in-summary">Голосовые комнаты, чат и демонстрация экрана прямо в браузере.</p>

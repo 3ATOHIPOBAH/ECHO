@@ -10,6 +10,9 @@ import { RoomChat } from './components/room/RoomChat';
 import { ChannelNotifications } from './components/room/ChannelNotifications';
 import { ChannelSettings } from './components/room/ChannelSettings';
 import { useCompactLayout } from './hooks/useCompactLayout';
+import { isTauri } from '@tauri-apps/api/core';
+import { VersionFooter } from './components/VersionFooter';
+import legalDocuments from './assets/echo-legal-documents.zip?url';
 
 const roomViews = [
   { id: 'call', label: 'Звонок' },
@@ -294,8 +297,10 @@ export function App() {
               })}
             </ul>
           </section>}
+          {!compact && isTauri() && <VersionFooter />}
         </nav>
-        <div className="min-w-0 flex-1 overflow-y-auto">
+        <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+          <div className="flex-1">
           {notice && <p role="status" className="px-4 pt-3 text-sm text-[#C8BFED]">{notice}</p>}
           {settings ? <div className="echo-settings-scene flex min-h-full flex-col items-center gap-4 p-4 sm:p-8">
             <AccountSettings onProfileSaved={refreshSavedAccounts} /><SettingsScreen />
@@ -303,6 +308,13 @@ export function App() {
           </div> : <WelcomeScreen key={accountRevision} unread={unread} onSessionChange={onSessionChange}
             switchingAccount={switchingAccount} onBusyChange={setWelcomeBusy}
             onRoom={entry => {setJump(null); openRoom(entry);}} />}
+          </div>
+          {!settings && <footer className="border-t border-[#2b3344] bg-[#151b26] px-4 py-3 text-center text-xs text-[#a6b0c4]">
+            <a href={legalDocuments} download="ECHO-documents.zip"
+              className="underline decoration-[#716789] underline-offset-2 hover:text-[#e1d9ff]">
+              Документы ECHO для согласования · скачать ZIP
+            </a>
+          </footer>}
         </div>
       </div>
       {testDevices && <DeviceTest onClose={() => setTestDevices(false)} />}
