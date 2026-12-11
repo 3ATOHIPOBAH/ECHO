@@ -8,6 +8,8 @@ import { CallDiagnostics } from './CallDiagnostics';
 import { DeviceTest } from '../settings/DeviceTest';
 import { Toggle } from '../settings/Toggle';
 import { CallIcon } from './CallIcon';
+import joinSound from '../../assets/echo-join.wav?url';
+import leaveSound from '../../assets/echo-leave.wav?url';
 import { claimMicrophoneHint } from '../../services/microphonePreferences';
 import './call-stage.css';
 
@@ -82,6 +84,10 @@ export function RoomScreen({
   pttRef.current = ptt;
   const [deafened, setDeafened] = useState(false);
   const deafenRef = useRef(false);
+  const [callSounds, setCallSounds] = useState(() => localStorage.getItem('echo.call-sounds') !== 'false');
+  const callSoundsRef = useRef(callSounds);
+  callSoundsRef.current = callSounds;
+  const notificationAudio = useRef<HTMLAudioElement | null>(null);
   const [lowBandwidth, setLowBandwidth] = useState(() => localStorage.getItem('echo-low-bandwidth') === 'true');
   const lowRef = useRef(lowBandwidth);
   const [screens, setScreens] = useState<Array<{id:string; name:string}>>([]);
@@ -113,6 +119,7 @@ export function RoomScreen({
     const next = !deafenRef.current;
     deafenRef.current = next;
     setDeafened(next);
+    if (next) notificationAudio.current?.pause();
     for (const {owner, element} of remoteElements.current.values()) {
       if (element instanceof HTMLAudioElement) element.muted = next || !!playback.current.get(owner)?.muted;
     }
@@ -210,6 +217,14 @@ export function RoomScreen({
     const service = new LiveKitService();
     serviceRef.current = service;
     const elements = new Map<string, HTMLMediaElement>();
+    const sound = new Audio();
+    notificationAudio.current = sound;
+    const present = new Set<string>();
+    function playSound(url: string) {
+      if (!callSoundsRef.current || deafenRef.current) return;
+      sound.src = url;
+      void sound.play().catch(() => undefined);
+    }
 
     const config: LiveKitConfig = {
       url: roomUrl,
@@ -219,8 +234,10 @@ export function RoomScreen({
     };
 
     const events: LiveKitEvents = {
-      onParticipantJoined: (participant) => {
+      onParticipantJoined: (participant, announce) => {
         if (mounted) {
+          if (announce && !present.has(participant.identity)) playSound(joinSound);
+          present.add(participant.identity);
           setParticipants(prev => prev.some(p => p.id === participant.identity) ? prev : [...prev, {
             id: participant.identity,
             name: participant.name || participant.identity,
@@ -230,6 +247,7 @@ export function RoomScreen({
       },
       onParticipantLeft: (participant) => {
         if (mounted) {
+          if (present.delete(participant.identity) && service.getRoom()?.state === 'connected') playSound(leaveSound);
           setParticipants(prev => prev.filter(p => p.id !== participant.identity));
         }
       },
@@ -310,6 +328,8 @@ export function RoomScreen({
 
     return () => {
       mounted = false;
+      sound.pause();
+      notificationAudio.current = null;
       serviceRef.current = null;
       for (const {track, element} of remoteElements.current.values()) { track.detach(element); element.remove(); }
       elements.clear();
@@ -649,6 +669,12 @@ export function RoomScreen({
           }}>Проверка устройств</button>
           {displayCaptureAvailable && <Toggle label="Звук демонстрации" checked={isScreenSharing ? publishedAudio : shareAudio} disabled={sharePending}
               onChange={event => void mediaAction(() => toggleShareAudio(event.target.checked))} />}
+          <Toggle label="Звуки входа и выхода участников" checked={callSounds} onChange={event => {
+            const enabled = event.target.checked;
+            setCallSounds(enabled);
+            localStorage.setItem('echo.call-sounds', String(enabled));
+            if (!enabled) notificationAudio.current?.pause();
+          }} />
           <Toggle label="Push-to-Talk" checked={ptt} onChange={event => {
             setPtt(event.target.checked);
             localStorage.setItem('echo-ptt-enabled', String(event.target.checked));

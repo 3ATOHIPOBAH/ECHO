@@ -1,7 +1,83 @@
 use std::sync::{Arc, OnceLock};
 use axum::{extract::{Path, State}, Json};
 use serde::{Deserialize, Serialize};
+use chrono::{Datelike, NaiveDate};
 use crate::{error::AppError, middleware::AuthUser, repository::participant_repo, state::AppState};
+
+fn today() -> NaiveDate {
+    (chrono::Utc::now() + chrono::Duration::hours(3)).date_naive()
+}
+
+pub(super) fn validate_birth_date(value: &str) -> Result<(), AppError> {
+    validate_birth_date_on(value, today())
+}
+
+fn validate_birth_date_on(value: &str, today: NaiveDate) -> Result<(), AppError> {
+    let date = NaiveDate::parse_from_str(value, "%Y-%m-%d").ok().filter(|date|
+        date.format("%Y-%m-%d").to_string() == value && *date <= today && date.year() >= 1900)
+        .ok_or_else(|| AppError::Validation("Укажите корректную дату рождения".into()))?;
+    let years = 16 - today.years_since(date).unwrap_or(0);
+    if years > 0 {
+        let word = match years { 1 => "год", 2..=4 => "года", _ => "лет" };
+        return Err(AppError::Validation(format!("Подождите ещё {years} {word} для пользования сервисом.")));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod birth_date_tests {
+    use super::*;
+
+    #[test]
+    fn admits_users_on_their_sixteenth_birthday() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+        assert!(validate_birth_date_on("2010-12-11", today).is_ok());
+        assert!(matches!(validate_birth_date_on("2010-12-12", today),
+            Err(AppError::Validation(message)) if message.contains("1 год")));
+        assert!(matches!(validate_birth_date_on("2012-12-11", today),
+            Err(AppError::Validation(message)) if message.contains("2 года")));
+    }
+
+    #[test]
+    fn rejects_invalid_and_future_dates() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+        for date in ["2027-01-01", "2005-02-29", "2008-2-9", ""] {
+            assert!(validate_birth_date_on(date, today).is_err());
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct Birthday {
+    has_birth_date: bool,
+    is_birthday: bool,
+    username: String,
+}
+
+pub async fn birthday(State(state): State<Arc<AppState>>, user: AuthUser) -> Result<Json<Birthday>, AppError> {
+    let (birth_date, username): (Option<String>, String) =
+        sqlx::query_as("SELECT birth_date, username FROM users WHERE id = ?")
+            .bind(user.id).fetch_one(&state.db).await?;
+    let today = today();
+    let is_birthday = birth_date.as_deref().and_then(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d").ok())
+        .is_some_and(|date| date.month() == today.month() && date.day() == today.day()
+            || date.month() == 2 && date.day() == 29 && today.month() == 2 && today.day() == 28
+                && NaiveDate::from_ymd_opt(today.year(), 2, 29).is_none());
+    Ok(Json(Birthday { has_birth_date: birth_date.is_some(), is_birthday, username }))
+}
+
+#[derive(Deserialize)]
+pub struct BirthDateInput { birth_date: String }
+
+pub async fn set_birth_date(
+    State(state): State<Arc<AppState>>, user: AuthUser, Json(input): Json<BirthDateInput>,
+) -> Result<Json<Birthday>, AppError> {
+    validate_birth_date(&input.birth_date)?;
+    let changed = sqlx::query("UPDATE users SET birth_date = ? WHERE id = ? AND birth_date IS NULL")
+        .bind(input.birth_date).bind(&user.id).execute(&state.db).await?.rows_affected();
+    if changed == 0 { return Err(AppError::Validation("Дата рождения уже указана".into())); }
+    birthday(State(state), user).await
+}
 
 pub(super) fn valid_avatar(avatar: &str) -> bool {
     avatar.len() <= 180_000 && avatar.strip_prefix("data:image/png;base64,")

@@ -6,14 +6,15 @@ pub async fn create(db: &SqlitePool, user: &CreateUserRequest, password_hash: &s
     let id = uuid::Uuid::new_v4().to_string();
     let now = chrono::Utc::now().to_rfc3339();
 
-    let user = sqlx::query_as::<_, User>(r#"INSERT INTO users (id, email, username, password_hash, created_at, updated_at)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+    let user = sqlx::query_as::<_, User>(r#"INSERT INTO users (id, email, username, password_hash, created_at, updated_at, birth_date)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)
            RETURNING *"#)
     .bind(id)
     .bind(&user.email)
     .bind(&user.username)
     .bind(password_hash)
     .bind(now)
+    .bind(&user.birth_date)
     .fetch_one(db)
     .await?;
 

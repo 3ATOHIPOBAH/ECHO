@@ -23,6 +23,11 @@ export interface RoomInfo {
   is_public: boolean;
   owner_id: string;
 }
+export interface BirthdayStatus {
+  has_birth_date: boolean;
+  is_birthday: boolean;
+  username: string;
+}
 
 export interface RoomMessage {
   id: number;
@@ -236,13 +241,23 @@ class ApiClient {
     await this.request('/health', {signal: AbortSignal.timeout(signInTimeoutMs)});
   }
 
-  async register(email: string, username: string, password: string) {
+  async register(email: string, username: string, password: string, birth_date: string) {
     const response = await this.request('/api/v1/auth/register', {
       method: 'POST',
       signal: AbortSignal.timeout(signInTimeoutMs),
-      body: JSON.stringify({ email, username, password }),
+      body: JSON.stringify({ email, username, password, birth_date }),
     });
     return response.json();
+  }
+
+  async birthdayStatus(): Promise<BirthdayStatus> {
+    return (await this.request('/api/v1/profile/birth-date', {signal: AbortSignal.timeout(signInTimeoutMs)})).json();
+  }
+
+  async setBirthDate(birth_date: string): Promise<BirthdayStatus> {
+    return (await this.request('/api/v1/profile/birth-date', {
+      method: 'POST', signal: AbortSignal.timeout(signInTimeoutMs), body: JSON.stringify({birth_date}),
+    })).json();
   }
 
   async login(email: string, password: string, remember = false) {

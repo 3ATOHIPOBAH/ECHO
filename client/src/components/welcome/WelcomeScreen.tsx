@@ -1,4 +1,5 @@
 import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
+import { BirthDateFields, readBirthDate } from '../BirthDateFields';
 import { useEffect, useState, type FormEvent } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import echoIcon from '../../../../docs/brand/echo-mark.png';
@@ -181,7 +182,7 @@ export function WelcomeScreen({ onRoom, unread, onSessionChange, switchingAccoun
           <form className="space-y-3" onSubmit={event => submit(event, async fields => {
             const email = String(fields.get('email')).trim();
             const password = String(fields.get('password'));
-            if (registering) await apiClient.register(email, String(fields.get('username')).trim(), password);
+            if (registering) await apiClient.register(email, String(fields.get('username')).trim(), password, readBirthDate(fields));
             await apiClient.login(email, password, fields.has('remember'));
             setSignedIn(true);
           })}>
@@ -190,6 +191,7 @@ export function WelcomeScreen({ onRoom, unread, onSessionChange, switchingAccoun
             {registering && <>
               {webSignIn && <label htmlFor="echo-username">Ник</label>}
               <input id="echo-username" name="username" aria-label="Ник" placeholder="Ник" autoComplete="username" className={field} required />
+              <BirthDateFields />
             </>}
             {webSignIn && <label htmlFor="echo-password">Пароль</label>}
             <div className="relative">

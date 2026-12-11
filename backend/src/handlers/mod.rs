@@ -35,6 +35,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/v1/friends/:id", axum::routing::post(friends::accept).delete(friends::remove))
 
         .route("/api/v1/profile", axum::routing::get(profile::me).post(profile::update))
+        .route("/api/v1/profile/birth-date", axum::routing::get(profile::birthday).post(profile::set_birth_date))
         .route("/api/v1/rooms/:room_id/profiles", axum::routing::get(profile::participants))
 
         .route("/api/v1/channel-links/:token/join", axum::routing::post(rooms::join_by_link))

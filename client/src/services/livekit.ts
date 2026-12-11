@@ -15,7 +15,7 @@ export interface LiveKitConfig {
 }
 
 export interface LiveKitEvents {
-  onParticipantJoined: (participant: RemoteParticipant) => void;
+  onParticipantJoined: (participant: RemoteParticipant, announce: boolean) => void;
   onParticipantLeft: (participant: RemoteParticipant) => void;
   onParticipantMicrophoneChanged: (participant: RemoteParticipant) => void;
   onTrackPublished: (track: Track, publication: RemoteTrackPublication, participant: RemoteParticipant) => void;
@@ -40,7 +40,7 @@ export class LiveKitService {
 
     // Подписываемся на события комнаты
     this.room.on('participantConnected', (participant) => {
-      this.events?.onParticipantJoined(participant);
+      this.events?.onParticipantJoined(participant, this.connected);
     });
 
     this.room.on('participantDisconnected', (participant) => {
@@ -92,7 +92,7 @@ export class LiveKitService {
     const room = this.room;
     await room.connect(config.url, config.token);
     if (this.room !== room) return;
-    for (const participant of room.remoteParticipants.values()) events.onParticipantJoined(participant);
+    for (const participant of room.remoteParticipants.values()) events.onParticipantJoined(participant, false);
 
 
   }

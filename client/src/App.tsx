@@ -4,7 +4,8 @@ import { RoomScreen } from './components/room/RoomScreen';
 import { SettingsScreen } from './components/settings/SettingsScreen';
 import { AccountSettings } from './components/settings/AccountSettings';
 import { DeviceTest } from './components/settings/DeviceTest';
-import { apiClient, ApiError, type RoomConnection, type RoomEntry, type ChannelUnread, type RoomMessage, type PublicProfile } from './services/api';
+import { apiClient, ApiError, type BirthdayStatus, type RoomConnection, type RoomEntry, type ChannelUnread, type RoomMessage, type PublicProfile } from './services/api';
+import { BirthDateFields, readBirthDate } from './components/BirthDateFields';
 import { FullscreenButton } from './components/FullscreenButton';
 import { RoomChat } from './components/room/RoomChat';
 import { PanelResizer, usePanelWidth } from './components/room/PanelResizer';
@@ -48,6 +49,11 @@ export function App() {
   const chatPanel = usePanelWidth('chat', 360, 248, 600, 0.44);
   const participantsPanel = usePanelWidth('participants', 230, 160, 420, 0.29);
   const [signedIn, setSignedIn] = useState(() => apiClient.isSignedIn());
+  const [birthday, setBirthday] = useState<BirthdayStatus | null>(null);
+  const [birthdayDismissed, setBirthdayDismissed] = useState(false);
+  const [birthError, setBirthError] = useState('');
+  const [birthBusy, setBirthBusy] = useState(false);
+  const [birthRetry, setBirthRetry] = useState(0);
   const [restoringSignIn, setRestoringSignIn] = useState(() => apiClient.hasSavedSignIn());
   const [accountRevision, setAccountRevision] = useState(0);
   const [savedAccounts, setSavedAccounts] = useState(() => apiClient.savedAccounts());
@@ -67,6 +73,16 @@ export function App() {
   const activeChatRoom = useRef(roomId);
   activeChatRoom.current = roomId;
   const [unread, setUnread] = useState<ChannelUnread[]>([]);
+  useEffect(() => {
+    if (!signedIn) return;
+    let active = true;
+    void apiClient.birthdayStatus().then(result => {
+      if (active) setBirthday(result);
+    }).catch(error => {
+      if (active) setBirthError(error instanceof Error ? error.message : 'Не удалось проверить дату рождения');
+    });
+    return () => {active = false;};
+  }, [signedIn, accountRevision, birthRetry]);
   useEffect(() => {
     if (!restoringSignIn) return;
     let active = true;
@@ -201,6 +217,9 @@ export function App() {
   }, [refreshSavedAccounts]);
 
   function resetAccountView() {
+    setBirthday(null);
+    setBirthdayDismissed(false);
+    setBirthError('');
     onSessionChange(apiClient.isSignedIn());
     setUnread([]);
     setNotice('');
@@ -253,6 +272,44 @@ export function App() {
   if (restoringSignIn) return <main className={'grid min-h-dvh place-items-center bg-[#101622] text-[#c8bfed]' + (light ? ' echo-light' : '')}>
     <p role="status">Восстанавливаем вход в ECHO…</p>
   </main>;
+
+  if (signedIn && (!birthday?.has_birth_date || (birthday.is_birthday && !birthdayDismissed))) {
+    return <div className={light ? 'echo-light' : undefined}>
+      <main className="echo-settings-scene grid min-h-dvh place-items-center p-4 text-white">
+        <section className="echo-glass-settings w-full max-w-md space-y-4 p-6 sm:p-8">
+          {!birthday ? <>
+            <p role={birthError ? 'alert' : 'status'}>{birthError || 'Проверяем профиль…'}</p>
+            {birthError && <button type="button" onClick={() => {setBirthError(''); setBirthRetry(value => value + 1);}}>Повторить</button>}
+          </> : !birthday.has_birth_date ? <>
+            <h1 className="text-2xl font-bold">Укажите дату рождения</h1>
+            <p className="text-sm text-[#A6B0C4]">ECHO доступен с 16 лет. Дата рождения скрыта от других участников.</p>
+            <form className="space-y-4" onSubmit={event => {
+              event.preventDefault();
+              if (birthBusy) return;
+              const date = readBirthDate(new FormData(event.currentTarget));
+              setBirthBusy(true);
+              setBirthError('');
+              void apiClient.setBirthDate(date).then(setBirthday).catch(error =>
+                setBirthError(error instanceof Error ? error.message : 'Не удалось сохранить дату рождения')
+              ).finally(() => setBirthBusy(false));
+            }}>
+              <BirthDateFields />
+              {birthError && <p role="alert" className="text-sm text-red-300">{birthError}</p>}
+              <button type="submit" className="w-full" disabled={birthBusy}>{birthBusy ? 'Сохраняем…' : 'Продолжить'}</button>
+            </form>
+          </> : <div className="space-y-4 text-center">
+            <span aria-hidden="true" className="block text-5xl">🎉</span>
+            <h1 className="break-words text-3xl font-bold">С днём рождения, {birthday.username}!</h1>
+            <p className="text-[#A6B0C4]">Пусть сегодня будет больше поводов улыбнуться и услышать своих.</p>
+            <button type="button" autoFocus className="w-full font-bold"
+              onClick={() => setBirthdayDismissed(true)}>СПАСИБО!</button>
+          </div>}
+          {!birthday?.has_birth_date && <button type="button" disabled={birthBusy}
+            onClick={() => {apiClient.clearToken(); resetAccountView();}}>Сменить аккаунт</button>}
+        </section>
+      </main>
+    </div>;
+  }
 
   let roomScreen = null;
   if (connection) {

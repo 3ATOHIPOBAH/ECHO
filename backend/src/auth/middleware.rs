@@ -48,6 +48,11 @@ pub async fn auth_middleware(
     if !user.is_active {
         return Err(AppError::UserInactive);
     }
+    if user.birth_date.is_none() && !matches!((request.method().as_str(), request.uri().path()),
+        ("GET", "/api/v1/profile" | "/api/v1/profile/birth-date") |
+        ("POST", "/api/v1/profile/birth-date" | "/api/v1/auth/logout")) {
+        return Err(AppError::Validation("Укажите дату рождения, чтобы продолжить".into()));
+    }
 
     request.extensions_mut().insert(AuthUser { id: user.id, email: user.email });
     Ok(next.run(request).await)

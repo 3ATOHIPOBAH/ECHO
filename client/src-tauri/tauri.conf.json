@@ -1,7 +1,7 @@
 {
   "$schema": "https://schemas.tauri.app/v2/tauri-config.schema.json",
   "productName": "ECHO",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "identifier": "com.echo.client",
   "build": {
     "frontendDist": "../dist",

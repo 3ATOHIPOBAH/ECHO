@@ -12,6 +12,8 @@ pub struct User {
     pub created_at: String,
     pub updated_at: String,
     pub last_seen_at: Option<String>,
+    #[serde(skip_serializing)]
+    pub birth_date: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -19,6 +21,7 @@ pub struct CreateUserRequest {
     pub email: String,
     pub username: String,
     pub password: String,
+    pub birth_date: String,
 }
 
 #[derive(Debug, Deserialize)]

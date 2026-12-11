@@ -14,6 +14,7 @@ pub async fn register(
     State(state): State<Arc<AppState>>,
     Json(req): Json<CreateUserRequest>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    super::profile::validate_birth_date(&req.birth_date)?;
     let user = user_service::register_user(&state.db, &req).await?;
 
     Ok(Json(json!({

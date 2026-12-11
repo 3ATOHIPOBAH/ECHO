@@ -1,0 +1,77 @@
+name: Publish ECHO 1.0.3 for Windows
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/release-windows-1.0.3.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: windows-release-v1.0.3
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      VITE_API_URL: https://185.230.53.62
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/v1.0.3
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: Build Windows installer
+        working-directory: client
+        shell: pwsh
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx --no-install tsc --noEmit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run tauri -- build --bundles nsis -- --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $setup = 'src-tauri/target/release/bundle/nsis/ECHO_1.0.3_x64-setup.exe'
+          if ((Get-Item $setup).VersionInfo.ProductVersion -ne '1.0.3') {
+            throw 'Unexpected installer version'
+          }
+          Copy-Item $setup ECHO-x64-setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: echo-windows-1.0.3
+          path: client/ECHO-x64-setup.exe
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: echo-windows-1.0.3
+      - name: Publish release and installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if gh release view v1.0.3 >/dev/null 2>&1; then
+            gh release view v1.0.3 --json assets --jq '.assets[].name' | grep -Fx ECHO-x64-setup.exe
+            exit 0
+          fi
+          cat > notes.md <<'NOTES'
+          - Дата рождения при регистрации и при первом входе существующих пользователей. Доступ с 16 лет.
+          - В день рождения при входе открывается поздравление.
+          - Звуки входа и выхода участников голосового звонка с переключателем в настройках.
+
+          [Открыть ECHO в браузере](https://185.230.53.62/)
+          NOTES
+          printf '\nSHA-256 установщика `%s`.\n' "$(sha256sum ECHO-x64-setup.exe | cut -d ' ' -f 1)" >> notes.md
+          gh release create v1.0.3 ECHO-x64-setup.exe --verify-tag --title 'ECHO 1.0.3' --notes-file notes.md --latest
