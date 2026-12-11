@@ -16,7 +16,7 @@ fn validate_birth_date_on(value: &str, today: NaiveDate) -> Result<(), AppError>
     let date = NaiveDate::parse_from_str(value, "%Y-%m-%d").ok().filter(|date|
         date.format("%Y-%m-%d").to_string() == value && *date <= today && date.year() >= 1900)
         .ok_or_else(|| AppError::Validation("Укажите корректную дату рождения".into()))?;
-    let years = 16 - today.years_since(date).unwrap_or(0);
+    let years = 16_u32.saturating_sub(today.years_since(date).unwrap_or(0));
     if years > 0 {
         let word = match years { 1 => "год", 2..=4 => "года", _ => "лет" };
         return Err(AppError::Validation(format!("Подождите ещё {years} {word} для пользования сервисом.")));
@@ -32,6 +32,7 @@ mod birth_date_tests {
     fn admits_users_on_their_sixteenth_birthday() {
         let today = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
         assert!(validate_birth_date_on("2010-12-11", today).is_ok());
+        assert!(validate_birth_date_on("2006-12-11", today).is_ok());
         assert!(matches!(validate_birth_date_on("2010-12-12", today),
             Err(AppError::Validation(message)) if message.contains("1 год")));
         assert!(matches!(validate_birth_date_on("2012-12-11", today),
