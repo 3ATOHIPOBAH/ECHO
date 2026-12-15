@@ -25,6 +25,10 @@ export interface LiveKitEvents {
   onConnectionDetail: (detail: string) => void;
 }
 
+export function microphoneDefaults() {
+  return {noiseSuppression: localStorage.getItem('echo.noiseSuppression') !== 'false'};
+}
+
 export class LiveKitService {
   private room: Room | null = null;
   private events: LiveKitEvents | null = null;
@@ -34,6 +38,7 @@ export class LiveKitService {
     this.events = events;
 
     this.room = new Room({
+      audioCaptureDefaults: microphoneDefaults(),
       adaptiveStream: true,
       dynacast: true,
     });

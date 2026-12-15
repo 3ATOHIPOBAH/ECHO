@@ -1,6 +1,6 @@
 import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { LiveKitService, LiveKitConfig, LiveKitEvents } from '../../services/livekit';
+import { microphoneDefaults, LiveKitService, LiveKitConfig, LiveKitEvents } from '../../services/livekit';
 import { apiClient, type PublicProfile, type RoomConnection } from '../../services/api';
 import { Room, Track, TrackEvent, VideoQuality } from 'livekit-client';
 import { pttKeys, usePushToTalk } from '../../hooks/usePushToTalk';
@@ -76,6 +76,9 @@ export function RoomScreen({
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [mic, setMic] = useState(false);
+  const [noise, setNoise] = useState(() => microphoneDefaults().noiseSuppression);
+  const noiseSupported = !!navigator.mediaDevices?.getSupportedConstraints?.().noiseSuppression;
+  const [noisePending, setNoisePending] = useState(false);
   const [micHint, setMicHint] = useState(false);
   const [ptt, setPtt] = useState(() => localStorage.getItem('echo-ptt-enabled') === 'true');
   const [pttKey, setPttKey] = useState(() => localStorage.getItem('echo-ptt-key') ?? 'AltRight');
@@ -263,6 +266,7 @@ export function RoomScreen({
           if (publication.source === Track.Source.Camera) element.classList.add('echo-call-remote-camera');
           if (lowRef.current) publication.setVideoQuality(VideoQuality.LOW);
           if (publication.source === Track.Source.ScreenShare) {
+            element.classList.add('echo-shared-screen');
             setScreens(current => [...current, {id: publication.trackSid, name: participant.name || participant.identity}]);
           }
         }
@@ -350,6 +354,33 @@ export function RoomScreen({
     const room = serviceRef.current?.getRoom();
     if (!room || room.state !== 'connected') throw new Error('Сначала подключитесь к комнате');
     return room;
+  }
+
+  async function changeNoise(enabled: boolean) {
+    const room = getRoom();
+    setNoisePending(true);
+    const update = micQueue.current.catch(() => undefined).then(async () => {
+      if (serviceRef.current?.getRoom() !== room) return;
+      const track = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.audioTrack;
+      if (track && track.mediaStreamTrack.readyState === 'live') {
+        // Chromium can accept applyConstraints without changing the audio processor.
+        const deviceId = track.mediaStreamTrack.getSettings().deviceId;
+        await track.restartTrack({
+          ...room.options.audioCaptureDefaults,
+          ...(deviceId ? {deviceId: {exact: deviceId}} : {}),
+          noiseSuppression: enabled,
+        });
+        const actual = track.mediaStreamTrack.getSettings().noiseSuppression;
+        if (actual !== undefined && actual !== enabled) {
+          throw new Error('Устройство не позволило изменить шумоподавление');
+        }
+      }
+      room.options.audioCaptureDefaults = {...room.options.audioCaptureDefaults, noiseSuppression: enabled};
+      localStorage.setItem('echo.noiseSuppression', String(enabled));
+      setNoise(enabled);
+    });
+    micQueue.current = update;
+    try { await update; } finally { setNoisePending(false); }
   }
 
   async function toggleDevice(source: 'microphone' | 'camera') {
@@ -511,8 +542,8 @@ export function RoomScreen({
 
   return (
     <div className={'flex h-full overflow-hidden' + (compact ? ' flex-col' : '')}>
-      <div style={compact ? undefined : {width: participantsWidth}} className={compact
-        ? (showPeople ? 'flex min-h-0 flex-1 flex-col bg-[#151B26]' : 'hidden')
+      <div style={compact ? undefined : {width: participantsWidth}} className={!showPeople ? 'hidden' : compact
+        ? 'flex min-h-0 flex-1 flex-col bg-[#151B26]'
         : 'flex min-w-0 shrink-0 flex-col bg-[#151B26]'}>
         <div className="flex-1 p-4 overflow-y-auto">
           <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-[#A6B0C4]">Участники</h3>
@@ -563,17 +594,17 @@ export function RoomScreen({
           </ul>
         </div>
       </div>
-      {!compact && participantsSeparator}
+      {!compact && showPeople && participantsSeparator}
       {!call ? <div data-channel-background={background} className={compact && showPeople ? 'hidden' : 'echo-settings-scene min-h-0 min-w-0 flex-1'}>{idleCall}</div> :
       <div data-channel-background={background} className={'echo-settings-scene flex min-w-0 flex-col ' + (compact && showPeople ? 'shrink-0' : 'min-h-0 flex-1')}>
         <div className={compact && showPeople ? 'hidden' : 'min-h-0 flex-1 overflow-y-auto p-4'}>
-          <div className="mx-auto w-full max-w-4xl text-center">
+          <div className="mx-auto w-full text-center break-words">
             <h2 className="mb-2 text-xl font-bold">{roomName}</h2>
             <p role="status" className="mb-4 text-sm text-[#C3BDD5]">
               {connectionStatus === 'connected' ? 'Подключено' : connectionStatus === 'connecting' ? 'Подключение…' : 'Нет соединения'}
             </p>
             {screens.length > 0 && <div className="my-3 flex flex-wrap justify-center gap-2" aria-label="Демонстрации">
-              {screens.map(screen => <div key={screen.id} className="echo-glass-settings flex max-w-full flex-wrap items-center justify-center gap-2 px-3 py-2 text-sm">
+              {screens.map(screen => <div key={screen.id} className="echo-share-strip text-sm">
                 <button type="button" aria-pressed={pinned === screen.id}
                   className="echo-call-control" aria-label={pinned === screen.id ? 'Открепить показ' : 'Закрепить показ'}
                   title={pinned === screen.id ? 'Открепить показ' : 'Закрепить показ'}
@@ -586,10 +617,10 @@ export function RoomScreen({
                   setPinned(screen.id);
                   await media.requestFullscreen();
                 })}><CallIcon name="fullscreen" /></button>
-                <span className="min-w-0 break-words">{profiles[remoteElements.current.get(screen.id)?.owner ?? '']?.username ?? screen.name}</span>
+                <span className="min-w-0 truncate">{profiles[remoteElements.current.get(screen.id)?.owner ?? '']?.username ?? screen.name}</span>
               </div>)}
             </div>}
-            <div ref={mediaContainer} className={compact ? 'grid grid-cols-1 gap-2' : undefined} />
+            <div ref={mediaContainer} className="echo-media-stage grid grid-cols-1 gap-2" />
             {sharePreview && <figure className="mx-auto my-3 max-w-xl">
               <video ref={previewVideo} autoPlay muted playsInline className="max-h-64 w-full rounded-lg bg-black object-contain" />
               <figcaption className="text-sm text-[#A0A4A8]">Предпросмотр вашей демонстрации</figcaption>
@@ -667,6 +698,9 @@ export function RoomScreen({
             settingsDialog.current?.close();
             setTestDevices(true);
           }}>Проверка устройств</button>
+          <Toggle label={noiseSupported ? 'Шумоподавление микрофона' : 'Шумоподавление недоступно'}
+            checked={noiseSupported && noise} disabled={!noiseSupported || noisePending || connectionStatus !== 'connected'}
+            onChange={event => void mediaAction(() => changeNoise(event.target.checked))} />
           {displayCaptureAvailable && <Toggle label="Звук демонстрации" checked={isScreenSharing ? publishedAudio : shareAudio} disabled={sharePending}
               onChange={event => void mediaAction(() => toggleShareAudio(event.target.checked))} />}
           <Toggle label="Звуки входа и выхода участников" checked={callSounds} onChange={event => {

@@ -1,3 +1,4 @@
+import { microphoneDefaults } from '../../services/livekit';
 import { useEffect, useRef, useState } from 'react';
 
 interface Props {
@@ -64,7 +65,7 @@ export function DeviceTest({ onClose, cameraId, microphoneId }: Props) {
     recordingUrl.current = undefined;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: microphoneId && microphoneId !== 'default' ? { deviceId: { exact: microphoneId } } : true,
+        audio: {...microphoneDefaults(), deviceId: microphoneId && microphoneId !== 'default' ? {exact: microphoneId} : undefined},
       });
       if (!mounted.current) {
         stream.getTracks().forEach(track => track.stop());

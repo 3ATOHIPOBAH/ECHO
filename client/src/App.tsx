@@ -66,6 +66,7 @@ export function App() {
   const [channelSettings, setChannelSettings] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const profileDialog = useRef<HTMLDialogElement>(null);
+  const [peopleVisible, setPeopleVisible] = useState(false);
   const [chatVisible, setChatVisible] = useState(true);
   const [tileMessages, setTileMessages] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState('');
@@ -263,6 +264,8 @@ export function App() {
       setConnection(current => current?.room.id === roomId ? {
         ...joined, startWithMicrophone: Boolean(currentAccount && microphoneOnJoin(currentAccount)),
       } : current);
+      setPeopleVisible(false);
+      setChatVisible(false);
       setRoomView('call');
     } catch (reason) {
       setCallError(reason instanceof Error ? reason.message : 'Не удалось подключиться к звонку');
@@ -321,6 +324,9 @@ export function App() {
           <strong className="min-w-0 flex-1 truncate">{room.name}</strong>
           <span className="shrink-0 text-xs text-[#A6B0C4]">Код <strong>{room.code}</strong></span>
           {!compact && <>
+            {livekit && <button type="button" aria-pressed={peopleVisible} onClick={() => setPeopleVisible(value => !value)}>
+              {peopleVisible ? 'Скрыть участников' : 'Участники'}
+            </button>}
             <button type="button" aria-pressed={chatVisible} onClick={() => setChatVisible(!chatVisible)}>
               {chatVisible ? 'Скрыть чат' : 'Открыть чат'}
               {!chatVisible && unreadHere > 0 &&
@@ -353,7 +359,7 @@ export function App() {
               call={livekit} startWithMicrophone={connection.startWithMicrophone} accountId={accountId} tileMessages={tileMessages}
               profiles={roomProfiles} onProfiles={setRoomProfiles}
               onOpenProfile={openRoomProfile}
-              compact={compact} showPeople={roomView === 'people'} joiningCall={joiningCall}
+              compact={compact} showPeople={compact ? roomView === 'people' : !livekit || peopleVisible} joiningCall={joiningCall}
               onPauseCall={() => {
                 setConnection(current => current ? {room: current.room} : current);
                 setRoomView('chat');

@@ -49,6 +49,23 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
   const [highlighted, setHighlighted] = useState<number | null>(null);
   const composer = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState('');
+  useEffect(() => {
+    if (!file || !photoType(file.name)) { setPreview(''); return; }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  function attach(selected: File) {
+    if (!selected.size || selected.size > FILE_LIMIT) {
+      setActionError('Размер файла должен быть от 1 байта до 5 МБ');
+      return;
+    }
+    setActionError('');
+    setFile(selected);
+  }
+
   const [downloadId, setDownloadId] = useState<number | null>(null);
   const [link, setLink] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
@@ -328,7 +345,8 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
         onClick={() => setReply(null)} className="px-2 text-lg">×</button>
     </div>}
     {file && <div className="flex justify-between gap-2 px-3 py-2 text-xs">
-      <span className="truncate">{file.name}</span>
+      {preview && <img className="h-16 w-16 shrink-0 rounded-lg object-contain" src={preview} alt="Предпросмотр вложения" />}
+      <span className="min-w-0 flex-1 truncate self-center">{file.name}</span>
       <button type="button" disabled={sending} onClick={() => setFile(null)}>Убрать файл</button>
     </div>}
     {askingAi && <p className="px-3 py-1 text-xs text-[#A6B0C4]">
@@ -340,16 +358,17 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
         <input type="file" className="sr-only" aria-label="Прикрепить файл" disabled={sending} onChange={event => {
           const selected = event.target.files?.[0];
           event.target.value = '';
-          if (!selected) return;
-          if (!selected.size || selected.size > FILE_LIMIT) {
-            setActionError('Размер файла должен быть от 1 байта до 5 МБ');
-            return;
-          }
-          setActionError('');
-          setFile(selected);
+          if (selected) attach(selected);
         }} />
       </label>
-      <input ref={composer} className="min-w-0 flex-1 rounded-lg bg-[#252E40] px-3 py-2 text-sm" aria-label="Сообщение" enterKeyHint="send"
+      <input onPaste={event => {
+        const files = event.clipboardData.files;
+        if (!files.length) return;
+        event.preventDefault();
+        if (files.length > 1) return setActionError('Вставьте один файл за раз');
+        if (file) return setActionError('Сначала уберите текущее вложение');
+        attach(files[0]);
+      }} ref={composer} className="min-w-0 flex-1 rounded-lg bg-[#252E40] px-3 py-2 text-sm" aria-label="Сообщение" enterKeyHint="send"
         value={draft} disabled={sending} maxLength={2000} placeholder={channel ? "Сообщение, @ник или /ai вопрос" : "Сообщение или /ai вопрос"} onChange={event => setDraft(event.target.value)} />
       <button className="rounded-lg bg-[#7056C8] px-3 text-sm disabled:opacity-40" disabled={(!draft.trim() && !file) || sending}>Отправить</button>
     </form>
