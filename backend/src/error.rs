@@ -55,6 +55,7 @@ impl axum::response::IntoResponse for AppError {
         let (status, error_message) = match &self {
             AppError::NotFound => (StatusCode::NOT_FOUND, "Resource not found"),
             AppError::Unauthorized => (StatusCode::UNAUTHORIZED, "Unauthorized"),
+            AppError::UserInactive => (StatusCode::FORBIDDEN, "Аккаунт заблокирован"),
             AppError::Forbidden => (StatusCode::FORBIDDEN, "Forbidden"),
             AppError::RoomNotFound => (StatusCode::NOT_FOUND, "Комната не найдена"),
             AppError::MediaUnavailable => (StatusCode::SERVICE_UNAVAILABLE, "Голосовой сервер не настроен"),

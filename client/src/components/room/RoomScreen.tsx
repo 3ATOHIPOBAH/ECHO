@@ -2,7 +2,7 @@ import { useCallAudio } from '../../hooks/useCallAudio';
 import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { microphoneDefaults, LiveKitService, LiveKitConfig, LiveKitEvents } from '../../services/livekit';
-import { apiClient, type PublicProfile, type RoomConnection } from '../../services/api';
+import { apiClient, serverAddress, type PublicProfile, type RoomConnection } from '../../services/api';
 import { Room, Track, TrackEvent, VideoQuality } from 'livekit-client';
 import { pttKeys, usePushToTalk } from '../../hooks/usePushToTalk';
 import { CallDiagnostics } from './CallDiagnostics';
@@ -15,6 +15,7 @@ import { claimMicrophoneHint } from '../../services/microphonePreferences';
 import './call-stage.css';
 
 interface RoomScreenProps {
+  quiet: boolean;
   callAttempt: number;
   roomId: string;
   roomName: string;
@@ -37,7 +38,7 @@ interface RoomScreenProps {
 }
 
 export function RoomScreen({
-  callAttempt, roomId, roomName, background, participantsWidth, participantsSeparator, call, accountId, startWithMicrophone, compact, showPeople, joiningCall,
+  quiet, callAttempt, roomId, roomName, background, participantsWidth, participantsSeparator, call, accountId, startWithMicrophone, compact, showPeople, joiningCall,
   tileMessages, profiles, onProfiles, onOpenProfile, onPauseCall, onJoinCall, onLeave,
 }: RoomScreenProps) {
   const [voice, setVoice] = useState<string[] | null>(null);
@@ -91,7 +92,7 @@ export function RoomScreen({
   const deafenRef = useRef(false);
   const [callSounds, setCallSounds] = useState(() => localStorage.getItem('echo.call-sounds') !== 'false');
   const callSoundsRef = useRef(callSounds);
-  callSoundsRef.current = callSounds;
+  callSoundsRef.current = callSounds && !quiet;
   const notificationAudio = useRef<HTMLAudioElement | null>(null);
   const [lowBandwidth, setLowBandwidth] = useState(() => localStorage.getItem('echo-low-bandwidth') === 'true');
   const lowRef = useRef(lowBandwidth);
@@ -116,9 +117,26 @@ export function RoomScreen({
     if (previewVideo.current) previewVideo.current.srcObject = sharePreview;
   }, [sharePreview]);
   const [mediaError, setMediaError] = useState('');
-  const [levels, setLevels] = useState<Record<string, {volume: number; muted: boolean; video: boolean}>>({});
-  const playback = useRef(new Map<string, {volume: number; muted: boolean; video: boolean}>());
+  type Level = {volume: number; muted: boolean; video: boolean};
+  const [levels, setLevels] = useState<Record<string, Level>>({});
+  const playback = useRef(new Map<string, Level>());
+  const volumeKey = accountId ? 'echo.volume.' + serverAddress() + '.' + accountId : '';
   const remoteElements = useRef(new Map<string, {owner: string; element: HTMLMediaElement; track: Track}>());
+
+  useEffect(() => {
+    const saved = new Map<string, Level>();
+    try {
+      const values = JSON.parse(localStorage.getItem(volumeKey) || '{}');
+      for (const [id, volume] of Object.entries(values)) {
+        if (typeof volume === 'number' && volume >= 0 && volume <= 100) saved.set(id, {volume, muted:false, video:true});
+      }
+    } catch { /* Corrupt preferences fall back to full volume. */ }
+    playback.current = saved;
+    setLevels(Object.fromEntries(saved));
+    for (const {owner, element} of remoteElements.current.values()) {
+      if (element instanceof HTMLAudioElement) element.volume = (saved.get(owner)?.volume ?? 100) / 100;
+    }
+  }, [volumeKey]);
 
   function toggleDeafen() {
     const next = !deafenRef.current;
@@ -150,6 +168,12 @@ export function RoomScreen({
   function updatePlayback(id: string, change: Partial<{volume: number; muted: boolean; video: boolean}>) {
     const next = {volume: 100, muted: false, video: true, ...playback.current.get(id), ...change};
     playback.current.set(id, next);
+    if (volumeKey && change.volume !== undefined) {
+      try {
+        localStorage.setItem(volumeKey, JSON.stringify(Object.fromEntries(
+          Array.from(playback.current, ([peer, options]) => [peer, options.volume]))));
+      } catch { /* The current call still uses the selected volume. */ }
+    }
     setLevels(previous => ({...previous, [id]: next}));
     for (const [sid, {owner, element}] of remoteElements.current) {
       if (owner !== id) continue;
@@ -279,11 +303,11 @@ export function RoomScreen({
         if (element instanceof HTMLAudioElement) element.muted = deafenRef.current;
         const options = playback.current.get(participant.identity);
         if (options) {
-          if (element instanceof HTMLAudioElement) {
+          if (element instanceof HTMLVideoElement) {
+            element.hidden = !options.video;
+          } else {
             element.volume = options.volume / 100;
             element.muted = deafenRef.current || options.muted;
-          } else {
-            element.hidden = !options.video;
           }
         }
         if (element instanceof HTMLVideoElement && pinRef.current && pinRef.current !== publication.trackSid) element.hidden = true;
@@ -539,8 +563,9 @@ export function RoomScreen({
   }
   const members: PublicProfile[] = Object.values(profiles);
   if (self && !profiles[self.id]) members.push(self);
+  const online = (p:PublicProfile) => !!p.presence && p.presence !== 'offline';
   members.sort((a, b) => Number(inVoice.has(b.id)) - Number(inVoice.has(a.id)) ||
-    a.username.localeCompare(b.username, 'ru'));
+    Number(online(b)) - Number(online(a)) || a.username.localeCompare(b.username, 'ru'));
 
   const localParticipant = serviceRef.current?.getLocalParticipant();
   const callParticipants = [
@@ -573,6 +598,10 @@ export function RoomScreen({
                       (muted && !speaking ? 'text-rose-300' : 'text-green-300')}>
                     <CallIcon name="microphone" off={muted && !speaking} />
                   </span>}
+                  {!active && online(profile) && <span role="img"
+                    aria-label={profile.presence === 'dnd' ? 'Не беспокоить' : profile.presence === 'away' ? 'Отошёл' : 'В сети'}
+                    className={'absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-[#151b26] ' +
+                    (profile.presence === 'dnd' ? 'bg-red-400' : profile.presence === 'away' ? 'bg-amber-400' : 'bg-green-400')} />}
                   {active && muted === undefined && !speaking && <span role="img" aria-label="В звонке" title="В звонке"
                     className="pointer-events-none absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-[#151b26] bg-green-400" />}
                 </div>

@@ -1,7 +1,7 @@
 import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { apiClient, type PublicProfile, type RoomMessage } from '../../services/api';
+import { apiClient, ApiError, type PublicProfile, type RoomMessage } from '../../services/api';
 import { ChatPhoto, photoType } from './ChatPhoto';
 
 const FILE_LIMIT = 5 * 1024 * 1024;
@@ -110,7 +110,49 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
   const lastRead = useRef(0);
   const newest = messages[messages.length - 1]?.id;
   const lastReported = useRef<number | null>(null);
-  const askingAi = /^\s*\/ai(?:\s|$)/u.test(draft);
+  const direct = id.startsWith('dm:');
+  const [menu, setMenu] = useState<number | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [edited, setEdited] = useState('');
+  const [typing, setTyping] = useState<string[]>([]);
+  const typedAt = useRef(0);
+  const seen = useRef(newest);
+  seen.current = newest;
+  const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    if (!visible) return;
+    let active = true;
+    let pending = false;
+    const pulse = async () => {
+      if (pending || document.hidden) return;
+      pending = true;
+      try {
+        const names = await apiClient.pulse(id, Date.now() - typedAt.current < 2200, direct && shouldFollow.current ? seen.current : undefined);
+        if (active) setTyping(names);
+      } catch { if (active) setTyping([]); }
+      finally { pending = false; }
+    };
+    void pulse();
+    const timer = window.setInterval(pulse, 2000);
+    return () => {active = false; clearInterval(timer);};
+  }, [visible, id, direct]);
+
+  async function change(message: RoomMessage, action: 'react'|'edit'|'delete', value = '') {
+    if (sending || (action === 'delete' && !window.confirm('Удалить сообщение для всех?'))) return;
+    setSending(true);
+    setActionError('');
+    try {
+      await apiClient.changeMessage(id, message.id, action, value);
+      setMenu(null);
+      setEditing(null);
+      if (action === 'delete' && reply?.id === message.id) setReply(null);
+      const batch = await apiClient.roomMessages(id, message.id + 1);
+      setMessages(items => merge(items, batch));
+    } catch (reason) {setActionError(reason instanceof Error ? reason.message : 'Не удалось изменить сообщение');}
+    finally {setSending(false);}
+  }
+  const askingAi = !direct && /^\s*\/ai(?:\s|$)/u.test(draft);
 
   const reportLatest = useCallback((batch: RoomMessage[]) => {
     const newestId = batch[batch.length - 1]?.id ?? 0;
@@ -132,18 +174,27 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
         const batch = await apiClient.roomMessages(id);
         if (!active) return;
         reportLatest(batch);
+        setReply(current => {
+          if (!current) return null;
+          const latest = batch.find(item => item.id === current.id);
+          return latest?.deleted ? null : latest ?? current;
+        });
         setMessages(current => merge(current, batch));
         setLoadError('');
         if (first) setHasOlder(batch.length === 50);
         first = false;
-      } catch {
-        if (active) setLoadError('Историю чата не удалось обновить');
+      } catch (reason) {
+        if (active && direct && reason instanceof ApiError && [401,403,404].includes(reason.status)) {
+          setMessages([]); setReply(null); setTyping([]);
+        }
+        if (active) setLoadError(direct && reason instanceof ApiError && reason.status === 403
+          ? 'Переписка доступна только друзьям' : 'Историю чата не удалось обновить');
       } finally { pending = false; }
     }
     void refresh();
     const timer = window.setInterval(() => void refresh(), 2500);
     return () => {active = false; window.clearInterval(timer);};
-  }, [id, reportLatest]);
+  }, [id, reportLatest, direct]);
 
   useEffect(() => {
     const pane = viewport.current;
@@ -168,13 +219,13 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
 
   useEffect(() => {
     if (target === null || !visible) return;
-    const element = document.getElementById(`echo-message-${target}`);
+    const element = document.getElementById(`echo-message-${id}-${target}`);
     if (element) {
       element.scrollIntoView({block: 'center'});
       setHighlighted(target);
       setTarget(null);
     }
-  }, [target, visible]);
+  }, [target, visible, id]);
 
   useEffect(() => {
     if (!channel || !visible || !newest) return;
@@ -201,7 +252,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
   }, [highlighted]);
 
   function jumpToMessage(messageId: number) {
-    document.getElementById(`echo-message-${messageId}`)?.scrollIntoView({block: 'nearest'});
+    document.getElementById(`echo-message-${id}-${messageId}`)?.scrollIntoView({block: 'nearest'});
     setHighlighted(messageId);
   }
 
@@ -247,6 +298,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
       setReply(null);
       setFile(null);
       setDraft('');
+      typedAt.current = 0;
       shouldFollow.current = true;
       const incoming = await apiClient.roomMessages(id);
       reportLatest(incoming);
@@ -255,9 +307,23 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
     finally { setSending(false); }
   }
 
-  return <section className="echo-room-chat flex h-full min-h-0 min-w-0 flex-col border-l border-[#2B3344] bg-[#151B26]" aria-label="Чат">
+  return <section onDragOver={event => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      setDragging(true);
+    }} onDragLeave={event => {
+      if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false);
+    }} onDrop={event => {
+      event.preventDefault();
+      setDragging(false);
+      if (sending) return;
+      if (file) return setActionError('Сначала уберите текущее вложение');
+      if (event.dataTransfer.files.length !== 1) return setActionError('Перетащите один файл за раз');
+      attach(event.dataTransfer.files[0]);
+    }} className="echo-room-chat relative flex h-full min-h-0 min-w-0 flex-col border-l border-[#2B3344] bg-[#151B26]" aria-label="Чат">
+    {dragging && <div className="pointer-events-none absolute inset-2 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-violet-300 bg-[#23194bed] text-white">Отпустите файл · до 5 МБ</div>}
     <header className="border-b border-[#2B3344] px-4 py-3">
-      <h2 className="text-sm font-semibold">{channel ? 'Чат канала' : 'Чат комнаты'}</h2>
+      <h2 className="text-sm font-semibold">{direct ? 'Личные сообщения' : channel ? 'Чат канала' : 'Чат комнаты'}</h2>
     </header>
     <div ref={viewport} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" onScroll={event => {
       const pane = event.currentTarget;
@@ -266,6 +332,8 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
       {hasOlder && <button className="text-xs text-[#C8BFED]" onClick={() => void older()} disabled={loadingOlder}>Загрузить предыдущие</button>}
       {!messages.length && !loadError && <p className="text-sm text-[#A6B0C4]">Пока нет сообщений.</p>}
       {messages.map(message => {
+        if (message.deleted) return <p key={message.id} className="px-2 text-xs italic opacity-60">Сообщение удалено</p>;
+        const reactions: [string,string][] = JSON.parse(message.reactions || '[]');
         const mine = Boolean(accountId) && message.user_id === accountId;
         const profile = message.user_id ? profiles[message.user_id] : undefined;
         const username = profile?.username ?? message.username;
@@ -275,7 +343,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
         const quoted = message.reply_body || message.reply_attachment_name || 'Сообщение';
         const quoteClass = 'mt-1 block w-full min-w-0 overflow-hidden rounded border-l-2 border-[#8976D7] bg-[#191A2A] px-2 py-1 text-left text-xs';
         return <div key={message.id} className="space-y-2">
-          <article id={`echo-message-${message.id}`} aria-label={`Сообщение от ${username}`}
+          <article id={`echo-message-${id}-${message.id}`} aria-label={`Сообщение от ${username}`}
             className={(photo ? 'w-80 ' : 'w-fit ') + 'min-w-28 max-w-[88%] rounded-lg px-3 py-2 ' +
               (mine ? 'ml-auto bg-[#30274A] ' : 'mr-auto bg-[#1D2535] ') +
               (reply?.id === message.id || highlighted === message.id ? 'ring-2 ring-[#B9A6FF]' : '')}>
@@ -301,6 +369,8 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
               <button type="button" className="echo-reply-button ml-auto px-1 text-xs text-[#C8BFED]"
                 aria-label={`Ответить на сообщение от ${username}`} disabled={sending}
                 onClick={() => {setReply(message); composer.current?.focus();}}>Ответить</button>
+              <button type="button" className="rounded-lg px-2 text-lg hover:bg-violet-400/20" aria-label="Действия с сообщением"
+                aria-expanded={menu === message.id} onClick={() => setMenu(menu === message.id ? null : message.id)}>⋯</button>
             </div>
             {replyId != null && (() => {
               const contents = <>
@@ -313,8 +383,14 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
                 ? <button type="button" className={quoteClass} onClick={() => jumpToMessage(replyId)}>{contents}</button>
                 : <blockquote className={quoteClass}>{contents}</blockquote>;
             })()}
-            {message.body && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[#ECEDF5]">
+            {editing === message.id ? <form className="mt-2 space-y-2" onSubmit={event => {event.preventDefault(); void change(message,'edit',edited.trim());}}>
+              <textarea aria-label="Редактировать сообщение" autoFocus value={edited} maxLength={2000}
+                className="w-full rounded-xl bg-[#172034] p-2 text-white" onChange={event => setEdited(event.target.value)} />
+              <button disabled={sending || !edited.trim()} className="mr-3 text-sm">Сохранить</button>
+              <button type="button" onClick={() => setEditing(null)}>Отмена</button>
+            </form> : message.body && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[#ECEDF5]">
               {linkify(message.body, setLink)}
+              {message.edited && <small className="ml-1 opacity-60">изменено</small>}
             </p>}
             {message.attachment_name && photo &&
               <ChatPhoto roomId={id} messageId={message.id} name={message.attachment_name} type={photo} />}
@@ -325,6 +401,23 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
               <span className="block text-xs text-[#A6B0C4]">{downloadId === message.id ? 'Скачивание…' :
                 `Скачать · ${((message.attachment_size ?? 0) / 1024).toFixed(1)} КБ`}</span>
             </button>}
+            <div className="flex flex-wrap items-center gap-1">
+              {['👍','❤️','😂','🔥','😮','😢'].map(emoji => {
+                const votes = reactions.filter(([symbol]) => symbol === emoji);
+                const selected = votes.some(([, voter]) => voter === accountId);
+                if (!votes.length && menu !== message.id) return null;
+                return <button key={emoji} type="button" disabled={sending} aria-pressed={selected}
+                  className={'mt-1 rounded-full border px-2 py-1 text-xs ' + (selected ? 'border-violet-400 bg-violet-400/30' : 'border-violet-300/20')}
+                  onClick={() => void change(message,'react',emoji)}>{emoji} {votes.length || ''}</button>;
+              })}
+              {mine && menu === message.id && <>
+                {!message.ai_reply && <button type="button" className="p-1 text-xs" onClick={() => {
+                  setEdited(message.body);setEditing(message.id);setMenu(null);
+                }}>Изменить</button>}
+                <button type="button" className="p-1 text-xs text-red-300" disabled={sending}
+                  onClick={() => void change(message,'delete')}>Удалить</button>
+              </>}
+            </div>
           </article>
           {message.ai_reply && <article className="mr-auto w-fit max-w-[88%] rounded-lg border-l-2 border-[#8976D7] bg-[#1D2535] px-3 py-2">
             <strong className="text-xs text-[#DBD2FF]">ECHO AI</strong>
@@ -335,6 +428,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
         </div>;
       })}
     </div>
+    {typing.length > 0 && <p className="truncate px-3 py-1 text-xs text-[#b8a8fa]">{typing.join(', ')} {typing.length === 1 ? 'печатает…' : 'печатают…'}</p>}
     {(actionError || loadError) && <p role="alert" className="px-3 text-xs text-red-300">{actionError || loadError}</p>}
     {reply && <div className="mx-3 flex items-center gap-2 rounded border-l-2 border-[#8976D7] bg-[#20263B] px-3 py-1 text-sm">
       <div className="min-w-0 flex-1">
@@ -369,7 +463,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
         if (file) return setActionError('Сначала уберите текущее вложение');
         attach(files[0]);
       }} ref={composer} className="min-w-0 flex-1 rounded-lg bg-[#252E40] px-3 py-2 text-sm" aria-label="Сообщение" enterKeyHint="send"
-        value={draft} disabled={sending} maxLength={2000} placeholder={channel ? "Сообщение, @ник или /ai вопрос" : "Сообщение или /ai вопрос"} onChange={event => setDraft(event.target.value)} />
+        value={draft} disabled={sending} maxLength={2000} placeholder={direct ? 'Личное сообщение' : channel ? "Сообщение, @ник или /ai вопрос" : "Сообщение или /ai вопрос"} onChange={event => {setDraft(event.target.value); typedAt.current = event.target.value.trim() ? Date.now() : 0;}} />
       <button className="rounded-lg bg-[#7056C8] px-3 text-sm disabled:opacity-40" disabled={(!draft.trim() && !file) || sending}>Отправить</button>
     </form>
     <dialog ref={dialog} onClose={() => setLink('')} aria-labelledby="echo-link-title"

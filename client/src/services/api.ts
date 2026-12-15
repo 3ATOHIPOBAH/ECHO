@@ -1,4 +1,5 @@
 export interface PublicProfile {
+  presence?: Presence | 'offline' | null;
   id: string;
   username: string;
   avatar: string | null;
@@ -29,7 +30,13 @@ export interface BirthdayStatus {
   username: string;
 }
 
+export type Presence = 'online' | 'away' | 'invisible' | 'dnd';
+export type Social = {id:string; admin:boolean; presence:Presence; unread:[string,string,number][]};
+export type AdminData = {users:[string,string,boolean][]; rooms:[string,string,boolean,boolean,boolean][]};
 export interface RoomMessage {
+  edited?: boolean;
+  deleted?: boolean;
+  reactions?: string;
   id: number;
   user_id?: string;
   username: string;
@@ -59,6 +66,7 @@ export interface ChannelInvitation {
 }
 
 export interface Friend {
+  presence?: Presence | 'offline';
   id: string;
   username: string;
   nickname_color?: string | null;
@@ -394,6 +402,28 @@ class ApiClient {
     await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/read`, {
       method: 'POST', body: JSON.stringify({message_id: messageId}),
     });
+  }
+
+  async social(presence?: Presence): Promise<Social> {
+    return (await this.request('/api/v1/social',{method:'POST',body:JSON.stringify({presence})})).json();
+  }
+
+  async administration(): Promise<AdminData> {
+    return (await this.request('/api/v1/admin')).json();
+  }
+
+  async manage(action:string, value:string) {
+    await this.request('/api/v1/admin',{method:'POST',body:JSON.stringify({action,value})});
+  }
+
+  async pulse(id:string, typing:boolean, seen?:number): Promise<string[]> {
+    return (await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/pulse`,
+      {method:'POST',body:JSON.stringify({typing,seen})})).json();
+  }
+
+  async changeMessage(id:string, message:number, action:string, value='') {
+    await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/messages/${message}/change`,
+      {method:'POST',body:JSON.stringify({action,value})});
   }
 
   async roomMessages(id: string, before?: number): Promise<RoomMessage[]> {

@@ -12,6 +12,9 @@ pub struct History {
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Message {
+    deleted: bool,
+    edited: bool,
+    reactions: String,
     id: i64,
     user_id: String,
     username: String,
@@ -46,7 +49,7 @@ pub struct MessageInput {
     reply_to: Option<i64>,
 }
 
-async fn require_member(db: &SqlitePool, room: &str, user: &str) -> Result<(), AppError> {
+pub(super) async fn require_member(db: &SqlitePool, room: &str, user: &str) -> Result<(), AppError> {
     let found: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM participants p JOIN rooms r ON r.id = p.room_id
          WHERE r.id = ? AND r.is_active = 1 AND p.user_id = ? AND p.left_at IS NULL AND p.is_banned = 0)",
@@ -58,9 +61,12 @@ pub async fn history(
     State(state): State<Arc<AppState>>, user: AuthUser, Path(room): Path<String>,
     Query(query): Query<History>,
 ) -> Result<Json<Vec<Message>>, AppError> {
-    require_member(&state.db, &room, &user.id).await?;
-    let mut messages = sqlx::query_as::<_, Message>(
-        "SELECT m.id, m.user_id, u.username, u.nickname_color, u.tag_text, u.tag_color,
+    let room = super::social::scope(&state.db, &room, &user.id).await?;
+    let (messages_table,files_table) = super::social::tables(&room);
+    let query_sql = "SELECT m.deleted,m.edited,
+                (SELECT json_group_array(json_array(emoji,user_id)) FROM chat_reactions c
+                 WHERE c.scope=m.room_id AND c.message_id=m.id) AS reactions,
+                m.id, m.user_id, u.username, u.nickname_color, u.tag_text, u.tag_color,
                 (SELECT label FROM discovery_badges WHERE user_id = u.id) AS discovery_badge,
                 (SELECT label FROM annual_badges WHERE user_id = u.id) AS annual_badge,
                 (SELECT color FROM annual_badge_palette WHERE slot = 1) AS annual_badge_color,
@@ -70,12 +76,13 @@ pub async fn history(
                 substr(NULLIF(trim(original.body), ''), 1, 180) AS reply_body, file.name AS reply_attachment_name
          FROM room_messages m JOIN users u ON u.id = m.user_id
          LEFT JOIN room_attachments a ON a.message_id = m.id
-         LEFT JOIN room_messages original ON original.id = m.reply_to AND original.room_id = m.room_id
+         LEFT JOIN room_messages original ON original.id = m.reply_to AND original.room_id = m.room_id AND original.deleted=0
          LEFT JOIN users author ON author.id = original.user_id
          LEFT JOIN room_attachments file ON file.message_id = original.id
          WHERE m.room_id = ? AND m.id < ?
-         ORDER BY m.id DESC LIMIT 50",
-    ).bind(room).bind(query.before.unwrap_or(i64::MAX)).fetch_all(&state.db).await?;
+         ORDER BY m.id DESC LIMIT 50"
+        .replace("room_messages", messages_table).replace("room_attachments",files_table);
+    let mut messages = sqlx::query_as::<_, Message>(&query_sql).bind(room).bind(query.before.unwrap_or(i64::MAX)).fetch_all(&state.db).await?;
     messages.reverse();
     Ok(Json(messages))
 }
@@ -89,25 +96,54 @@ pub async fn send(
     if body.chars().count() > 2000 || (body.is_empty() && input.attachment.is_none()) {
         return Err(AppError::Validation("Введите сообщение до 2000 символов или выберите файл".into()));
     }
-    require_member(&state.db, &room, &user.id).await?;
+    let key = super::social::scope(&state.db, &room, &user.id).await?;
+    let attachment = input.attachment.map(|file| {
+        let name = file.name.trim();
+        if name.is_empty() || name.chars().count() > 140 || matches!(name, "." | "..")
+            || name.chars().any(|c| c.is_control() || c as u32 == 92
+                || matches!(c, '/' | ':' | '<' | '>' | '"' | '|' | '?' | '*' | '\u{202e}' | '\u{202d}'))
+            || file.base64.len() > FILE_LIMIT.div_ceil(3) * 4
+        {
+            return Err(AppError::Validation("Неверное имя или размер файла".into()));
+        }
+        let bytes = STANDARD.decode(file.base64)
+            .ok().filter(|bytes| !bytes.is_empty() && bytes.len() <= FILE_LIMIT)
+            .ok_or_else(|| AppError::Validation("Размер файла должен быть от 1 байта до 5 МБ".into()))?;
+        Ok((name.to_owned(), bytes))
+    }).transpose()?;
+
+    if let Some(peer) = room.strip_prefix("dm:") {
+        let mut tx=state.db.begin().await?;
+        let mid:i64=sqlx::query_scalar("INSERT INTO direct_messages(room_id,user_id,recipient,body,created_at,reply_to)
+            SELECT ?1,?2,?3,?4,?5,?6 WHERE (?6 IS NULL OR EXISTS (SELECT 1 FROM direct_messages WHERE room_id=?1 AND id=?6 AND deleted=0))
+            AND EXISTS (SELECT 1 FROM friendships WHERE user_low=min(?2,?3) AND user_high=max(?2,?3) AND accepted=1) RETURNING id")
+            .bind(&key).bind(&user.id).bind(peer).bind(body).bind(chrono::Utc::now().to_rfc3339()).bind(input.reply_to)
+            .fetch_optional(&mut *tx).await?.ok_or(AppError::Forbidden)?;
+        if let Some((name,data))=attachment {
+            sqlx::query("INSERT INTO direct_attachments VALUES (?,?,?)").bind(mid).bind(name).bind(data).execute(&mut *tx).await?;
+        }
+        sqlx::query("DELETE FROM chat_typing WHERE scope=? AND user_id=?").bind(&key).bind(&user.id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        return Ok(StatusCode::CREATED);
+    }
     if let Some(reply_to) = input.reply_to {
         let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM room_messages WHERE id = ? AND room_id = ?)",
+            "SELECT EXISTS(SELECT 1 FROM room_messages WHERE deleted=0 AND id = ? AND room_id = ?)",
         ).bind(reply_to).bind(&room).fetch_one(&state.db).await?;
         if !exists {
             return Err(AppError::Validation("Сообщение для ответа недоступно".into()));
         }
     }
     let prompt = ai_prompt(body);
-    let price_requested = input.attachment.is_none() && crate::services::price_quote::requested(prompt);
-    let fixed = input.attachment.is_none().then(|| configured_reply(prompt)).flatten();
+    let price_requested = attachment.is_none() && crate::services::price_quote::requested(prompt);
+    let fixed = attachment.is_none().then(|| configured_reply(prompt)).flatten();
     let annual_badge = fixed.and_then(|_| annual_badge_for(prompt));
     let ai_reply = if price_requested {
         Some(crate::services::price_quote::reply().await)
     } else if let Some(reply) = fixed {
         Some(reply.clone())
     } else if let Some(prompt) = prompt {
-        if prompt.is_empty() || input.attachment.is_some() {
+        if prompt.is_empty() || attachment.is_some() {
             return Err(AppError::Validation("Напиши /ai и вопрос без вложения".into()));
         }
         let ai = state.ai.as_ref().ok_or(AppError::AiDisabled)?;
@@ -124,21 +160,6 @@ pub async fn send(
     } else {
         None
     };
-    let attachment = input.attachment.map(|file| {
-        let name = file.name.trim();
-        if name.is_empty() || name.chars().count() > 140 || matches!(name, "." | "..")
-            || name.chars().any(|c| c.is_control() || c as u32 == 92
-                || matches!(c, '/' | ':' | '<' | '>' | '"' | '|' | '?' | '*' | '\u{202e}' | '\u{202d}'))
-            || file.base64.len() > FILE_LIMIT.div_ceil(3) * 4
-        {
-            return Err(AppError::Validation("Неверное имя или размер файла".into()));
-        }
-        let bytes = STANDARD.decode(file.base64)
-            .ok().filter(|bytes| !bytes.is_empty() && bytes.len() <= FILE_LIMIT)
-            .ok_or_else(|| AppError::Validation("Размер файла должен быть от 1 байта до 5 МБ".into()))?;
-        Ok((name.to_owned(), bytes))
-    }).transpose()?;
-
     let mut transaction = state.db.begin().await?;
     let message: Option<i64> = sqlx::query_scalar(
         "INSERT INTO room_messages (room_id, user_id, body, created_at, ai_reply, reply_to)
@@ -189,6 +210,7 @@ pub async fn send(
              ON CONFLICT(message_id, user_id) DO NOTHING"
         ).bind(id).bind(reply_to).bind(&user.id).execute(&mut *transaction).await?;
     }
+    sqlx::query("DELETE FROM chat_typing WHERE scope=? AND user_id=?").bind(&room).bind(&user.id).execute(&mut *transaction).await?;
     transaction.commit().await?;
     Ok(StatusCode::CREATED)
 }
@@ -240,10 +262,11 @@ fn ai_prompt(body: &str) -> Option<&str> {
 pub async fn download(
     State(state): State<Arc<AppState>>, user: AuthUser, Path((room, id)): Path<(String, i64)>,
 ) -> Result<impl axum::response::IntoResponse, AppError> {
-    require_member(&state.db, &room, &user.id).await?;
+    let room = super::social::scope(&state.db,&room,&user.id).await?;
+    let (m,f)=super::social::tables(&room);
     let bytes: Vec<u8> = sqlx::query_scalar(
-        "SELECT a.data FROM room_attachments a JOIN room_messages m ON m.id = a.message_id
-         WHERE m.room_id = ? AND m.id = ?",
+        &format!("SELECT a.data FROM {f} a JOIN {m} m ON m.id = a.message_id
+         WHERE m.room_id = ? AND m.id = ? AND m.deleted=0"),
     ).bind(room).bind(id).fetch_optional(&state.db).await?.ok_or(AppError::NotFound)?;
     Ok(([
         ("content-type", "application/octet-stream"),
@@ -401,7 +424,7 @@ pub async fn dismiss(
         .bind(room).bind(user.id).execute(&state.db).await?;
     Ok(StatusCode::NO_CONTENT)
 }
-fn mentions(body: &str, username: &str) -> bool {
+pub(super) fn mentions(body: &str, username: &str) -> bool {
     let body = body.to_lowercase();
     let name = username.to_lowercase();
     let mention = format!("@{name}");
@@ -432,7 +455,7 @@ pub async fn unread(
          FROM participants p JOIN rooms r ON r.id = p.room_id
          LEFT JOIN channel_reads cr ON cr.room_id = r.id AND cr.user_id = p.user_id
          JOIN room_messages m ON m.room_id = r.id AND m.id > coalesce(cr.last_message_id, 0)
-           AND m.user_id != p.user_id
+           AND m.deleted=0 AND m.user_id != p.user_id
          LEFT JOIN channel_notification_settings n ON n.room_id=r.id AND n.user_id=p.user_id
          LEFT JOIN channel_mentions cm ON cm.message_id = m.id AND cm.user_id = p.user_id
          WHERE p.user_id = ? AND p.is_banned = 0 AND r.is_active = 1 AND r.is_permanent = 1

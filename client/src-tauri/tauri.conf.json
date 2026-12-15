@@ -1,7 +1,7 @@
 {
   "$schema": "https://schemas.tauri.app/v2/tauri-config.schema.json",
   "productName": "ECHO",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "identifier": "com.echo.client",
   "build": {
     "frontendDist": "../dist",
@@ -33,6 +33,13 @@
       "capabilities": [
         "default-capability"
       ]
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEEwOEVGNEQ2NTlGNkYxODcKUldTSDhmWloxdlNPb0dSOUY3U0tVL2xObkF2dUl0RGF2Njhma21JMlltUjY0VEdVaHg1UGZLNUkK",
+      "endpoints": ["https://github.com/3ATOHIPOBAH/ECHO/releases/latest/download/latest.json"],
+      "windows": {"installMode": "passive"}
     }
   },
   "bundle": {

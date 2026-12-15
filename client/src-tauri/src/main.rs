@@ -20,6 +20,8 @@ fn main() {
         .init();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updater::Pending::default())
         .manage(commands::ptt::PttMonitor::default())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
@@ -50,7 +52,6 @@ fn main() {
             media::toggle_camera,
             media::share_screen,
             updater::check_for_updates,
-            updater::download_update,
             updater::install_update,
             tray::show,
             tray::hide,

@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily ECHO snapshot
+
+[Timer]
+OnCalendar=*-*-* 04:15:00 Europe/Moscow
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -88,6 +88,8 @@ pub(super) fn valid_avatar(avatar: &str) -> bool {
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Profile {
+    #[sqlx(default)]
+    presence: Option<String>,
     id: String,
     username: String,
     avatar: Option<String>,
@@ -190,6 +192,7 @@ pub async fn participants(
     }
     let users = sqlx::query_as::<_, Profile>(
         "SELECT u.id, u.username, u.avatar, u.nickname_color, u.tag_text, u.tag_color,
+                CASE WHEN u.heartbeat > unixepoch()-45 AND u.presence!='invisible' THEN u.presence ELSE 'offline' END AS presence,
                 (SELECT label FROM discovery_badges WHERE user_id = u.id) AS discovery_badge,
                 (SELECT label FROM annual_badges WHERE user_id = u.id) AS annual_badge,
                 (SELECT color FROM annual_badge_palette WHERE slot = 1) AS annual_badge_color FROM participants p

@@ -1,0 +1,11 @@
+[Unit]
+Description=ECHO verified daily backup
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/sbin/echo-daily.py
+Nice=15
+IOSchedulingClass=idle
+UMask=0077
+PrivateTmp=yes
+NoNewPrivileges=yes

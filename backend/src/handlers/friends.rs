@@ -14,6 +14,7 @@ pub struct Friend {
     annual_badge: Option<String>,
     annual_badge_color: Option<String>,
     status: String,
+    presence: String,
 }
 
 #[derive(Deserialize)]
@@ -27,6 +28,7 @@ pub async fn list(State(state): State<Arc<AppState>>, user: AuthUser) -> Result<
             (SELECT label FROM discovery_badges WHERE user_id = u.id) AS discovery_badge,
             (SELECT label FROM annual_badges WHERE user_id = u.id) AS annual_badge,
             (SELECT color FROM annual_badge_palette WHERE slot = 1) AS annual_badge_color,
+            CASE WHEN f.accepted AND u.heartbeat > unixepoch()-45 AND u.presence!='invisible' THEN u.presence ELSE 'offline' END AS presence,
             CASE WHEN f.accepted THEN 'friend'
                  WHEN f.requested_by = ?1 THEN 'outgoing' ELSE 'incoming' END AS status
          FROM friendships f

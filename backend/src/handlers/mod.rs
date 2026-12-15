@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod social;
 pub mod channel;
 pub mod rooms;
 pub mod participants;
@@ -25,6 +26,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/v1/auth/refresh", axum::routing::post(crate::handlers::auth::refresh));
 
     let protected = Router::new()
+        .route("/api/v1/social", axum::routing::post(social::status))
+        .route("/api/v1/admin", axum::routing::get(social::overview).post(social::manage))
+        .route("/api/v1/rooms/:id/pulse", axum::routing::post(social::pulse))
+        .route("/api/v1/rooms/:id/messages/:message_id/change", axum::routing::post(social::change))
         .route("/api/v1/auth/logout", axum::routing::post(crate::handlers::auth::logout))
         .route("/api/v1/auth/me", axum::routing::get(crate::handlers::auth::me))
 

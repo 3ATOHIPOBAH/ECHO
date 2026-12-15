@@ -1,3 +1,5 @@
+import { Agreement } from '../Agreement';
+import { labels } from '../Social';
 import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
 import { BirthDateFields, readBirthDate } from '../BirthDateFields';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -9,7 +11,9 @@ import { apiClient, serverAddress, saveServerAddress, usesHostedServer, type Fri
 const field = 'w-full min-w-0 rounded-lg border border-[#2E333B] bg-[#1A1D23] px-4 py-3';
 const button = 'rounded-lg bg-[#6C5CE7] px-4 py-3 font-semibold disabled:opacity-50';
 
-export function WelcomeScreen({ onRoom, unread, onSessionChange, switchingAccount, onBusyChange }: {
+export function WelcomeScreen({ onDirect, directUnread, onRoom, unread, onSessionChange, switchingAccount, onBusyChange }: {
+  onDirect?: (id:string,name:string)=>void;
+  directUnread?: [string,string,number][];
   onRoom: (room: RoomEntry) => void; unread: ChannelUnread[]; onSessionChange: (signedIn: boolean) => void;
   switchingAccount: boolean;
   onBusyChange: (busy: boolean) => void;
@@ -204,6 +208,7 @@ export function WelcomeScreen({ onRoom, unread, onSessionChange, switchingAccoun
               </button>
             </div>
             <div className="echo-sign-in-actions">
+              {registering && <Agreement />}
               <label className="echo-home-toggle justify-self-start text-[#C3B9D7]">
                 <input name="remember" type="checkbox" role="switch" />
                 <span aria-hidden="true" /> Сохранить вход
@@ -237,7 +242,9 @@ export function WelcomeScreen({ onRoom, unread, onSessionChange, switchingAccoun
             {friends.map(friend => <div key={friend.id} className="flex flex-wrap items-center gap-3 rounded-lg bg-[#1A1D23] p-3">
               <strong style={{color: friend.nickname_color ?? undefined}}><DiscoveryBadge text={friend.discovery_badge} /> <ProfileTag text={friend.annual_badge} color={friend.annual_badge_color} />{" "}{friend.username}</strong>
               <ProfileTag text={friend.tag_text} color={friend.tag_color} />
-              <span className="text-sm text-[#A0A4A8]">{friend.status === 'friend' ? 'Друг' : friend.status === 'incoming' ? 'Входящая заявка' : 'Заявка отправлена'}</span>
+              <span className="text-sm text-[#A0A4A8]">{friend.status === 'friend' ? labels[friend.presence ?? 'offline'] : friend.status === 'incoming' ? 'Входящая заявка' : 'Заявка отправлена'}</span>
+              {friend.status === 'friend' && onDirect && <button type="button" className="rounded-xl bg-violet-500/25 px-3 py-2 text-sm"
+                onClick={()=>onDirect(friend.id,friend.username)}>Написать {directUnread?.find(([id])=>id===friend.id)?.[2] || ''}</button>}
               {friend.status === 'incoming' &&
                 <button type="button" disabled={busy} onClick={() => void run(() => respond(friend.id, true))}>Принять</button>}
               <button type="button" disabled={busy} onClick={() => void run(() => respond(friend.id, false))}>

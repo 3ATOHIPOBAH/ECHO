@@ -1,3 +1,6 @@
+import { SocialDialog, labels, useSocial } from './components/Social';
+import { AutoUpdate } from './components/AutoUpdate';
+import type { Presence } from './services/api';
 import { useWallpaper, wallpaperStyle } from './hooks/useWallpaper';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { WelcomeScreen } from './components/welcome/WelcomeScreen';
@@ -58,6 +61,9 @@ export function App() {
   const [birthRetry, setBirthRetry] = useState(0);
   const [restoringSignIn, setRestoringSignIn] = useState(() => apiClient.hasSavedSignIn());
   const [accountRevision, setAccountRevision] = useState(0);
+  const social = useSocial(signedIn && !!birthday?.has_birth_date, accountRevision);
+  const [peer,setPeer] = useState<[string,string] | 'admin' | null>(null);
+  const quiet = social.data?.presence === 'dnd';
   const [savedAccounts, setSavedAccounts] = useState(() => apiClient.savedAccounts());
   const [switchingAccount, setSwitchingAccount] = useState(false);
   const [welcomeBusy, setWelcomeBusy] = useState(false);
@@ -172,7 +178,7 @@ export function App() {
       setNotice(reason instanceof Error ? reason.message : 'Не удалось открыть сообщение');
     }
   }
-  const mentionNotice = notifications.length > 0 && <div role="region" aria-label="Уведомления каналов"
+  const mentionNotice = !quiet && notifications.length > 0 && <div role="region" aria-label="Уведомления каналов"
     className="flex shrink-0 gap-2 overflow-x-auto border-b border-[#443963] bg-[#2F2A4D] px-4 py-2 text-sm text-[#E1D9FF]">
     {notifications.map(channel => <button key={channel.id} type="button" className="shrink-0"
       onClick={() => void openNotification(channel)}>{channel.name} · новых: {channel.notifications}</button>)}
@@ -226,6 +232,7 @@ export function App() {
   }, [refreshSavedAccounts]);
 
   function resetAccountView() {
+    setPeer(null);
     setBirthday(null);
     setBirthdayDismissed(false);
     setBirthError('');
@@ -375,7 +382,7 @@ export function App() {
             <RoomScreen key={room.id} callAttempt={callAttempt} roomId={room.id} roomName={room.name} background={room.background}
               participantsWidth={participantsPanel.width}
               participantsSeparator={<PanelResizer label="Ширина списка участников" panel={participantsPanel} direction={1} />}
-              call={livekit} startWithMicrophone={connection.startWithMicrophone} accountId={accountId} tileMessages={tileMessages}
+              quiet={quiet} call={livekit} startWithMicrophone={connection.startWithMicrophone} accountId={accountId} tileMessages={tileMessages}
               profiles={roomProfiles} onProfiles={setRoomProfiles}
               onOpenProfile={openRoomProfile}
               compact={compact} showPeople={compact ? roomView === 'people' : !livekit || peopleVisible} joiningCall={joiningCall}
@@ -420,6 +427,10 @@ export function App() {
 
   return (
     <div className={light ? 'echo-light' : undefined}>
+      <AutoUpdate paused={!!connection || joiningCall || !!peer || welcomeBusy || settings || !signedIn}/>
+      {social.data && peer && <SocialDialog peer={peer} social={social.data}
+        close={()=>{setPeer(null); void social.refresh();}}
+        profile={()=>{setPeer(null);setShowRoom(false);setSettings(true);}}/>}
       {roomScreen}
       <div className={(showRoom ? 'hidden' : 'flex') + ' h-dvh min-h-0 flex-col overflow-hidden bg-[#101622] text-white' + layoutClass}>
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#2B3344] bg-[#192334] px-4 py-3">
@@ -427,6 +438,12 @@ export function App() {
           {!compact && <FullscreenButton />}
         </header>
         {!showRoom && mentionNotice}
+        {social.data && !quiet && !showRoom && social.data.unread.length > 0 &&
+          <div className="flex shrink-0 gap-2 overflow-auto px-3 py-2">
+            {social.data.unread.map(([id,name,count])=><button key={id} className="shrink-0 rounded-xl bg-violet-500/20 px-3 py-2 text-sm" onClick={()=>setPeer([id,name])}>
+              {name} · {count} новых
+            </button>)}
+          </div>}
         <div className={'flex min-h-0 flex-1 ' + (compact ? 'flex-col-reverse' : 'flex-row')}>
           <nav aria-label="Основное меню" className={'shrink-0 gap-2 border-[#2B3344] bg-[#151B26] ' +
             (compact ? 'flex flex-wrap justify-evenly border-t px-2 py-1' : 'flex w-52 flex-col overflow-y-auto border-r p-3')}>
@@ -434,6 +451,14 @@ export function App() {
               className={'rounded-lg px-3 py-2 text-sm ' + (compact ? 'text-center ' : 'text-left ') + (!settings ? 'bg-[#2F2A4D] text-[#E1D9FF]' : 'text-[#A6B0C4]')}>Общение</button>
             <button type="button" aria-pressed={settings} onClick={() => setSettings(true)}
               className={'rounded-lg px-3 py-2 text-sm ' + (compact ? 'text-center ' : 'text-left ') + (settings ? 'bg-[#2F2A4D] text-[#E1D9FF]' : 'text-[#A6B0C4]')}>Настройки</button>
+            {social.data && <>
+              <select aria-label="Статус" className="max-w-full rounded-xl bg-[#283247] px-3 py-2 text-sm"
+                value={social.data.presence} onChange={e=>void social.refresh(e.target.value as Presence)}>
+                {(['online','away','dnd','invisible'] as const).map(v=><option key={v} value={v}>{labels[v]}</option>)}
+              </select>
+              {social.error && <small role="alert">{social.error}</small>}
+              {social.data.admin && <button className="rounded-xl bg-violet-500/20 p-2 text-sm" onClick={()=>setPeer('admin')}>Управление ECHO</button>}
+            </>}
             {connection && <button type="button" className="rounded-lg bg-[#2F2A4D] px-3 py-2 text-start text-sm text-[#E1D9FF]"
               onClick={() => setShowRoom(true)}>{connection.livekit ? 'Вернуться в звонок' : 'Вернуться в канал'}</button>}
             {signedIn && <button type="button" disabled={switchingAccount || welcomeBusy} className="rounded-lg px-3 py-2 text-start text-sm text-[#C3B9FF] hover:bg-[#2F2A4D]"
@@ -477,7 +502,7 @@ export function App() {
             {settings ? <div className="echo-settings-scene flex min-h-full flex-col items-center gap-4 p-4 sm:p-8">
               <AccountSettings onProfileSaved={refreshSavedAccounts} /><SettingsScreen light={light} onThemeChange={setLight} />
               <button type="button" className="m-4 rounded-lg bg-[#283247] px-3 py-2" onClick={() => setTestDevices(true)}>Проверка устройств</button>
-            </div> : <WelcomeScreen key={accountRevision} unread={unread} onSessionChange={onSessionChange}
+            </div> : <WelcomeScreen key={accountRevision} onDirect={social.data ? (id,name)=>setPeer([id,name]) : undefined} directUnread={social.data?.unread} unread={unread} onSessionChange={onSessionChange}
               switchingAccount={switchingAccount} onBusyChange={setWelcomeBusy}
               onRoom={entry => {
                 if (entry.room.id !== roomId && connection?.livekit && !window.confirm('Выйти из звонка и открыть другой канал?')) return;
@@ -488,7 +513,7 @@ export function App() {
             {!settings && <footer className="border-t border-[#2b3344] bg-[#151b26] px-4 py-3 text-center text-xs text-[#a6b0c4]">
               <a href={legalDocuments} download="ECHO-documents.zip"
                 className="underline decoration-[#716789] underline-offset-2 hover:text-[#e1d9ff]">
-                Документы ECHO для согласования · скачать ZIP
+                Пользовательское соглашение и документы ECHO · скачать ZIP
               </a>
             </footer>}
           </div>
