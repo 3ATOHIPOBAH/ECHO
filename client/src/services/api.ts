@@ -32,7 +32,10 @@ export interface BirthdayStatus {
 
 export type Presence = 'online' | 'away' | 'invisible' | 'dnd';
 export type Social = {id:string; admin:boolean; presence:Presence; unread:[string,string,number][]};
-export type AdminData = {users:[string,string,boolean][]; rooms:[string,string,boolean,boolean,boolean][]};
+export type Device = [string,string|null,string,number,boolean];
+export type AdminData = {
+  reports:[number,string,string,string,string|null,string,string][];
+  events:[string,string,string,string,string|null][];users:[string,string,boolean][]; rooms:[string,string,boolean,boolean,boolean][]};
 export interface RoomMessage {
   edited?: boolean;
   deleted?: boolean;
@@ -233,6 +236,7 @@ class ApiClient {
     if (response.status === 401 && token && token === this.token && origin === serverAddress()) {
       this.token = null;
       this.activeAccount = null;
+      window.dispatchEvent(new Event('echo-session-ended'));
     }
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
@@ -412,8 +416,30 @@ class ApiClient {
     return (await this.request('/api/v1/admin')).json();
   }
 
-  async manage(action:string, value:string) {
-    await this.request('/api/v1/admin',{method:'POST',body:JSON.stringify({action,value})});
+  async security() {
+    const [devices,blocks] = await Promise.all([this.request('/api/v1/sessions'),this.request('/api/v1/blocks')]);
+    return {devices:(await devices.json()).sessions as Device[], blocks:await blocks.json() as [string,string][]};
+  }
+
+  async revoke(id:string) {
+    await this.request('/api/v1/sessions/'+encodeURIComponent(id),{method:'DELETE'});
+  }
+
+  async block(id:string, enabled:boolean) {
+    await this.request('/api/v1/blocks/'+encodeURIComponent(id),{method:enabled?'POST':'DELETE'});
+    window.dispatchEvent(new Event('echo-blocks'));
+  }
+
+  async report(target:string,reason:string,room?:string,message?:number) {
+    await this.request('/api/v1/reports',{method:'POST',body:JSON.stringify({target,reason,room,message})});
+  }
+
+  async erase(password:string) {
+    await this.request('/api/v1/account/delete',{method:'POST',body:JSON.stringify({password})});
+  }
+
+  async manage(action:string, value:string,note?:string) {
+    await this.request('/api/v1/admin',{method:'POST',body:JSON.stringify({action,value,note})});
   }
 
   async pulse(id:string, typing:boolean, seen?:number): Promise<string[]> {

@@ -51,8 +51,9 @@ pub async fn request(
     if id == user.id {
         return Err(AppError::Validation("Нельзя добавить себя в друзья".into()));
     }
+    super::safety::allowed(&state.db,&user.id,&id).await?;
     let (low, high) = pair(&user.id, &id);
-    sqlx::query("INSERT INTO friendships (user_low, user_high, requested_by) VALUES (?, ?, ?)
+    sqlx::query("INSERT INTO friendships (user_low, user_high, requested_by) SELECT ?1,?2,?3 WHERE NOT EXISTS(SELECT 1 FROM blocks WHERE min(owner,target)=?1 AND max(owner,target)=?2)
                  ON CONFLICT (user_low, user_high) DO NOTHING")
         .bind(low).bind(high).bind(&user.id).execute(&state.db).await?;
     Ok(axum::http::StatusCode::NO_CONTENT)

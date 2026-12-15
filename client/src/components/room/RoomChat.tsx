@@ -1,3 +1,4 @@
+import {SafetyActions} from '../Safety';
 import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
@@ -43,6 +44,12 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
   profiles: Record<string, PublicProfile>;
   onOpenProfile: () => void;
 }) {
+  const [blockRevision,setBlockRevision]=useState(0);
+  useEffect(()=>{
+    const reset=()=>{setMessages([]);setReply(null);setBlockRevision(n=>n+1);};
+    window.addEventListener('echo-blocks',reset);
+    return ()=>window.removeEventListener('echo-blocks',reset);
+  },[]);
   const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [reply, setReply] = useState<RoomMessage | null>(null);
@@ -194,7 +201,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
     void refresh();
     const timer = window.setInterval(() => void refresh(), 2500);
     return () => {active = false; window.clearInterval(timer);};
-  }, [id, reportLatest, direct]);
+  }, [id, reportLatest, direct, blockRevision]);
 
   useEffect(() => {
     const pane = viewport.current;
@@ -410,6 +417,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
                   className={'mt-1 rounded-full border px-2 py-1 text-xs ' + (selected ? 'border-violet-400 bg-violet-400/30' : 'border-violet-300/20')}
                   onClick={() => void change(message,'react',emoji)}>{emoji} {votes.length || ''}</button>;
               })}
+              {!mine && menu===message.id && message.user_id && <SafetyActions id={message.user_id} name={username} room={id} message={message.id}/>}
               {mine && menu === message.id && <>
                 {!message.ai_reply && <button type="button" className="p-1 text-xs" onClick={() => {
                   setEdited(message.body);setEditing(message.id);setMenu(null);

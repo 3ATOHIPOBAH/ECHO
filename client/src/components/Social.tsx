@@ -49,9 +49,12 @@ export function SocialDialog({social, peer, close, profile}: {
   </dialog>;
 }
 
+const eventLabels:Record<string,string>={block:'Блокировка',unblock:'Разблокировка',hide:'Скрытие канала',lock:'Код отключён',unlock:'Код включён',resolve:'Жалоба рассмотрена',dismiss:'Жалоба отклонена'};
+const localDate=(utc:string)=>new Date(utc.replace(' ','T')+'Z').toLocaleString('ru-RU');
 function Admin({me}:{me:string}) {
   const [data,setData] = useState<AdminData>();
   const [busy,setBusy] = useState(false);
+  const [note,setNote]=useState('');
   const [query,setQuery] = useState('');
   const [status,setStatus] = useState('');
   useEffect(() => {void apiClient.administration().then(setData).catch(()=>setStatus('Нет доступа к управлению'));},[]);
@@ -60,7 +63,8 @@ function Admin({me}:{me:string}) {
       if (!confirm(title+' — '+name+'?')) return;
       setBusy(true);
       try {
-        await apiClient.manage(command,id);
+        await apiClient.manage(command,id,note.trim() || undefined);
+        setNote('');
         setData(await apiClient.administration());
         setStatus('Готово · '+name);
       } catch {setStatus('Не удалось выполнить действие');} finally {setBusy(false);}
@@ -69,6 +73,20 @@ function Admin({me}:{me:string}) {
   return <div className="space-y-3 p-4">
     <input className="w-full rounded-xl bg-[#283247] p-3" placeholder="Поиск по нику или каналу" value={query} onChange={e=>setQuery(e.target.value)}/>
     <p role="status">{status}</p>
+    <input className="w-full rounded-xl bg-[#283247] p-3" placeholder="Комментарий к следующему действию" maxLength={500} value={note} onChange={e=>setNote(e.target.value)}/>
+    <details open><summary className="cursor-pointer">Жалобы · {data?.reports?.length ?? 0}</summary>
+      {data?.reports?.map(([id,actor,target,reason,text,time,targetId])=><section key={id} className="my-3 space-y-2 break-words rounded-2xl bg-violet-500/10 p-3 text-sm">
+        <p>№{id} · {actor} → {target} · {localDate(time)}</p>
+        <p>{reason}</p>{text!==null && <blockquote className="border-l-2 border-violet-400 pl-3 opacity-80">{text}</blockquote>}
+        <div className="flex flex-wrap gap-2">{action(String(id),'№'+id,'resolve','Рассмотрена')}{action(String(id),'№'+id,'dismiss','Отклонить')}
+        {targetId!==me && data.users.some(([key,,active])=>key===targetId&&active) && action(targetId,target,'block','Заблокировать')}</div>
+      </section>)}
+    </details>
+    <details><summary className="cursor-pointer">Журнал администрации · последние 100 действий</summary>
+      {data?.events?.map(([time,actor,command,target,comment],i)=><div key={i} className="break-words border-b border-white/10 py-2 text-sm">
+        <p>{localDate(time)} · {actor}</p><p>{eventLabels[command] ?? command} · {target}</p>{comment && <p className="opacity-70">{comment}</p>}
+      </div>)}
+    </details>
     <h3>Пользователи · {data?.users.length}</h3>
     {data?.users.filter(([,name])=>match(name)).map(([id,name,active])=>
       <div key={id} className="flex items-center justify-between gap-2"><span className="truncate">{name}</span>

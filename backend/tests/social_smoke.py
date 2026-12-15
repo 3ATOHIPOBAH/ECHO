@@ -35,9 +35,11 @@ def api(token,path,data=None,reject=None,method=None):
 def signup(name):
     fields=dict(username=name,email=name+'@example.com',password=secrets.token_urlsafe(16),birth_date='2000-01-01')
     api('','auth/register',fields)
+    credentials[name]=fields
     token=api('','auth/login',fields)['access_token']
     return token,api(token,'social',{})['id']
 
+credentials={}
 secret=secrets.token_urlsafe(48)
 with tempfile.TemporaryDirectory() as tmp:
     server=start()
@@ -97,7 +99,54 @@ with tempfile.TemporaryDirectory() as tmp:
         assert not next(r for r in api(a,'admin')['rooms'] if r[0]==room['id'])[3]
         api(a,'friends/'+bi,method='DELETE')
         api(b,bt+'/messages',reject=403)
-        print('Social checks passed')
+        login=api('','auth/login',credentials['buddy123'])
+        second=login['access_token']
+        devices=api(b,'sessions')['sessions']
+        assert len(devices)==2 and devices[0][4] and not devices[1][4]
+        api(c,'sessions/'+devices[1][0],method='DELETE',reject=404)
+        api(b,'sessions/'+devices[1][0],method='DELETE')
+        api(second,'sessions',reject=401)
+        api('','auth/refresh',login,reject=400)
+        api(b,'sessions')
+        another=api('','auth/login',credentials['buddy123'])
+        refreshed=api('','auth/refresh',another)['access_token']
+        assert len(api(refreshed,'sessions')['sessions'])==2
+        api(b,'sessions/others',method='DELETE')
+        api(refreshed,'sessions',reject=401)
+        assert len(api(b,'sessions')['sessions'])==1
+        api(a,'friends',{'username':'buddy123'})
+        api(b,'friends/'+ai,{})
+        api(a,at+'/messages',{'body':'private'})
+        msg=api(b,bt+'/messages')[-1]
+        complaint=dict(target=ai,room='dm:'+ai,message=msg['id'],reason='test reason')
+        api(c,'reports',complaint,403)
+        api(b,'reports',complaint)
+        api(b,'reports',complaint,400)
+        api(b,'reports',dict(target=ci,reason='test user'))
+        queue=api(a,'admin')['reports']
+        assert queue[0][4]=='private' and len(queue)==2
+        api(b,'admin',dict(action='resolve',value=str(queue[0][0])),403)
+        api(a,'admin',dict(action='resolve',value=str(queue[0][0]),note='checked'))
+        assert api(a,'admin')['events'][0][4]=='checked'
+        api(a,group+'/messages',dict(body='@buddy123',attachment=dict(name='a.txt',base64='YWJj')))
+        file_id=api(b,group+'/messages')[-1]['id']
+        api(b,'blocks/'+ai,{})
+        api(b,group+'/messages/'+str(file_id)+'/file',reject=404)
+        assert api(b,'channel-unread')==[]
+        api(a,group+'/pulse',dict(typing=True))
+        assert not api(b,group+'/pulse',dict(typing=False))
+        assert api(b,'blocks')==[[ai,'owner123']]
+        api(a,at+'/messages',dict(body='blocked'),403)
+        api(a,'friends',dict(username='buddy123'),403)
+        assert not any(m['user_id']==ai for m in api(b,group+'/messages'))
+        api(b,'blocks/'+ai,method='DELETE')
+        assert not api(b,'blocks')
+        api(a,'account/delete',credentials['owner123'],400)
+        api(b,'account/delete',dict(password='wrong'),400)
+        api(b,'account/delete',credentials['buddy123'])
+        api(b,'sessions',reject=401)
+        assert not any(row[0]==bi for row in api(a,'admin')['users'])
+        print('Social and safety checks passed')
     finally:
         server.terminate()
         server.wait()

@@ -21,13 +21,14 @@ pub async fn login(
         chrono::Duration::minutes(access_ttl_minutes),
     );
 
-    let refresh_claims = Claims::new(
+    let mut refresh_claims = Claims::new(
         &user.id,
         &user.email,
         "refresh",
         chrono::Duration::days(refresh_ttl_days),
     );
 
+    refresh_claims.sid = access_claims.sid.clone();
     Ok((access_claims, refresh_claims))
 }
 
@@ -47,12 +48,13 @@ pub async fn refresh_access_token(
     let session = session_repo::get_by_token_hash(db, refresh_token).await?
         .ok_or(AppError::TokenExpired)?;
 
-    let new_access_claims = Claims::new(
+    let mut new_access_claims = Claims::new(
         &session.user_id,
         &claims.email,
         "access",
         chrono::Duration::minutes(access_ttl_minutes),
     );
 
+    new_access_claims.sid = session.id;
     Ok(new_access_claims)
 }

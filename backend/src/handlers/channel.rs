@@ -76,13 +76,13 @@ pub async fn history(
                 substr(NULLIF(trim(original.body), ''), 1, 180) AS reply_body, file.name AS reply_attachment_name
          FROM room_messages m JOIN users u ON u.id = m.user_id
          LEFT JOIN room_attachments a ON a.message_id = m.id
-         LEFT JOIN room_messages original ON original.id = m.reply_to AND original.room_id = m.room_id AND original.deleted=0
+         LEFT JOIN room_messages original ON original.id = m.reply_to AND original.room_id = m.room_id AND original.deleted=0 AND NOT EXISTS(SELECT 1 FROM blocks WHERE owner=?3 AND target=original.user_id)
          LEFT JOIN users author ON author.id = original.user_id
          LEFT JOIN room_attachments file ON file.message_id = original.id
-         WHERE m.room_id = ? AND m.id < ?
+         WHERE m.room_id = ?1 AND m.id < ?2 AND NOT EXISTS(SELECT 1 FROM blocks WHERE owner=?3 AND target=m.user_id)
          ORDER BY m.id DESC LIMIT 50"
         .replace("room_messages", messages_table).replace("room_attachments",files_table);
-    let mut messages = sqlx::query_as::<_, Message>(&query_sql).bind(room).bind(query.before.unwrap_or(i64::MAX)).fetch_all(&state.db).await?;
+    let mut messages = sqlx::query_as::<_, Message>(&query_sql).bind(room).bind(query.before.unwrap_or(i64::MAX)).bind(&user.id).fetch_all(&state.db).await?;
     messages.reverse();
     Ok(Json(messages))
 }
@@ -266,8 +266,8 @@ pub async fn download(
     let (m,f)=super::social::tables(&room);
     let bytes: Vec<u8> = sqlx::query_scalar(
         &format!("SELECT a.data FROM {f} a JOIN {m} m ON m.id = a.message_id
-         WHERE m.room_id = ? AND m.id = ? AND m.deleted=0"),
-    ).bind(room).bind(id).fetch_optional(&state.db).await?.ok_or(AppError::NotFound)?;
+         WHERE m.room_id = ? AND m.id = ? AND m.deleted=0 AND NOT EXISTS(SELECT 1 FROM blocks WHERE owner=? AND target=m.user_id)"),
+    ).bind(room).bind(id).bind(&user.id).fetch_optional(&state.db).await?.ok_or(AppError::NotFound)?;
     Ok(([
         ("content-type", "application/octet-stream"),
         ("content-disposition", "attachment"),
@@ -392,6 +392,7 @@ pub async fn invite(
     if !owner { return Err(AppError::Forbidden); }
     let target: String = sqlx::query_scalar("SELECT id FROM users WHERE username = ? AND is_active = 1")
         .bind(input.username.trim()).fetch_optional(&state.db).await?.ok_or(AppError::UserNotFound)?;
+    super::safety::allowed(&state.db,&user.id,&target).await?;
     if target == user.id { return Err(AppError::Validation("Вы уже владелец канала".into())); }
     sqlx::query("INSERT INTO channel_invitations(room_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING")
         .bind(room).bind(target).execute(&state.db).await?;
@@ -454,7 +455,7 @@ pub async fn unread(
          CASE n.mode WHEN 'off' THEN NULL WHEN 'all' THEN max(m.id) ELSE max(cm.message_id) END AS notification_message_id
          FROM participants p JOIN rooms r ON r.id = p.room_id
          LEFT JOIN channel_reads cr ON cr.room_id = r.id AND cr.user_id = p.user_id
-         JOIN room_messages m ON m.room_id = r.id AND m.id > coalesce(cr.last_message_id, 0)
+         JOIN room_messages m ON m.room_id = r.id AND m.id > coalesce(cr.last_message_id, 0) AND NOT EXISTS(SELECT 1 FROM blocks WHERE owner=p.user_id AND target=m.user_id)
            AND m.deleted=0 AND m.user_id != p.user_id
          LEFT JOIN channel_notification_settings n ON n.room_id=r.id AND n.user_id=p.user_id
          LEFT JOIN channel_mentions cm ON cm.message_id = m.id AND cm.user_id = p.user_id

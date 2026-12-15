@@ -1,3 +1,4 @@
+import {Security} from '../Safety';
 import { useEffect, useState, type FormEvent } from 'react';
 import { DiscoveryBadge, ProfileTag, defaultTagColor } from '../ProfileTag';
 import { apiClient } from '../../services/api';
@@ -131,6 +132,7 @@ export function AccountSettings({onProfileSaved}: {onProfileSaved: () => void}) 
         }} />
       <p className="text-xs text-[#A6B0C4]">Сохраняется на этом устройстве. В режиме Push-to-Talk микрофон включает клавиша.</p>
     </section>}
+    {ready && <Security id={accountId}/>}
     {message && <p role="status">{message}</p>}
   </section>;
 }

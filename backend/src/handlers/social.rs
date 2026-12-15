@@ -38,6 +38,7 @@ pub(super) fn tables(scope: &str) -> (&'static str, &'static str) {
 #[derive(Deserialize)]
 pub struct Action {
     action: String,
+    note: Option<String>,
     #[serde(default)]
     value: String,
 }
@@ -147,7 +148,7 @@ pub async fn pulse(
     if let Some(last) = a.seen.filter(|_| key.starts_with("dm:")) {
         sqlx::query("UPDATE direct_messages SET seen=1 WHERE room_id=? AND recipient=? AND seen=0 AND id<=?").bind(&key).bind(&u.id).bind(last).execute(&s.db).await?;
     }
-    let names=sqlx::query_scalar("SELECT username FROM chat_typing t JOIN users u ON u.id=t.user_id WHERE scope=? AND t.user_id!=? AND expires>unixepoch() AND u.presence!='invisible' AND u.is_active=1 LIMIT 3").bind(key).bind(u.id).fetch_all(&s.db).await?;
+    let names=sqlx::query_scalar("SELECT username FROM chat_typing t JOIN users u ON u.id=t.user_id WHERE scope=? AND t.user_id!=?2 AND NOT EXISTS(SELECT 1 FROM blocks WHERE owner=?2 AND target=t.user_id) AND expires>unixepoch() AND u.presence!='invisible' AND u.is_active=1 LIMIT 3").bind(key).bind(u.id).fetch_all(&s.db).await?;
     Ok(Json(names))
 }
 
@@ -166,6 +167,7 @@ pub async fn status(
     u: AuthUser,
     Json(a): Json<Status>,
 ) -> Result<Json<Value>, AppError> {
+    sqlx::query("UPDATE sessions SET last_active=unixepoch() WHERE id=? AND (last_active IS NULL OR last_active<unixepoch()-30)").bind(&u.sid).execute(&s.db).await?;
     if a.presence
         .as_deref()
         .is_some_and(|p| !matches!(p, "online" | "away" | "dnd" | "invisible"))
@@ -198,7 +200,9 @@ pub async fn overview(
     )
     .fetch_all(&s.db)
     .await?;
-    Ok(Json(json!({"users":users,"rooms":rooms})))
+    let reports:Vec<(i64,String,String,String,Option<String>,String,String)>=sqlx::query_as("SELECT r.id,coalesce(a.username,'Удалён'),coalesce(t.username,'Удалён'),reason,excerpt,r.created_at,r.target FROM reports r LEFT JOIN users a ON a.id=r.actor LEFT JOIN users t ON t.id=r.target WHERE decision IS NULL ORDER BY r.id LIMIT 100").fetch_all(&s.db).await?;
+    let events:Vec<(String,String,String,String,Option<String>)>=sqlx::query_as("SELECT e.created_at,coalesce(a.username,e.actor),action,coalesce(t.username,r.name,e.target),note FROM admin_events e LEFT JOIN users a ON a.id=e.actor LEFT JOIN users t ON t.id=e.target LEFT JOIN rooms r ON r.id=e.target ORDER BY e.rowid DESC LIMIT 100").fetch_all(&s.db).await?;
+    Ok(Json(json!({"users":users,"rooms":rooms,"reports":reports,"events":events})))
 }
 pub async fn manage(
     State(s): State<Arc<AppState>>,
@@ -209,7 +213,9 @@ pub async fn manage(
         return Err(AppError::Forbidden);
     }
     let mut tx = s.db.begin().await?;
+    if a.note.as_ref().is_some_and(|v|v.chars().count()>500){return Err(AppError::Validation("До 500 символов".into()))}
     let q=match a.action.as_str(){
+ "resolve"|"dismiss"=>sqlx::query("UPDATE reports SET decision=?,reviewer=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND decision IS NULL").bind(&a.action).bind(&u.id).bind(&a.value),
  "block"|"unblock" if !admin(&a.value)=>sqlx::query("UPDATE users SET is_active=? WHERE id=?").bind(a.action=="unblock").bind(&a.value),
  "hide"=>sqlx::query("UPDATE rooms SET is_public=0 WHERE id=? AND is_active=1 AND is_permanent=1 AND code!='XECHOX'").bind(&a.value),
  "lock"|"unlock"=>sqlx::query("UPDATE rooms SET code_enabled=? WHERE id=? AND is_active=1 AND is_permanent=1 AND code!='XECHOX'").bind(a.action=="unlock").bind(&a.value),
@@ -217,10 +223,10 @@ pub async fn manage(
     if q.execute(&mut *tx).await?.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
-    sqlx::query("INSERT INTO admin_events(actor,action,target) VALUES (?,?,?)")
+    sqlx::query("INSERT INTO admin_events(actor,action,target,note) VALUES (?,?,?,?)")
         .bind(u.id)
         .bind(a.action)
-        .bind(a.value)
+        .bind(a.value).bind(a.note)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;

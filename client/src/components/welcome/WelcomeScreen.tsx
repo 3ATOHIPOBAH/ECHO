@@ -1,3 +1,4 @@
+import {SafetyActions} from '../Safety';
 import { Agreement } from '../Agreement';
 import { labels } from '../Social';
 import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
@@ -245,6 +246,7 @@ export function WelcomeScreen({ onDirect, directUnread, onRoom, unread, onSessio
               <span className="text-sm text-[#A0A4A8]">{friend.status === 'friend' ? labels[friend.presence ?? 'offline'] : friend.status === 'incoming' ? 'Входящая заявка' : 'Заявка отправлена'}</span>
               {friend.status === 'friend' && onDirect && <button type="button" className="rounded-xl bg-violet-500/25 px-3 py-2 text-sm"
                 onClick={()=>onDirect(friend.id,friend.username)}>Написать {directUnread?.find(([id])=>id===friend.id)?.[2] || ''}</button>}
+              <SafetyActions id={friend.id} name={friend.username}/>
               {friend.status === 'incoming' &&
                 <button type="button" disabled={busy} onClick={() => void run(() => respond(friend.id, true))}>Принять</button>}
               <button type="button" disabled={busy} onClick={() => void run(() => respond(friend.id, false))}>

@@ -31,6 +31,7 @@ pub async fn register(
 
 pub async fn login(
     State(state): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<LoginRequest>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let (access_claims, refresh_claims) = auth_service::login(
@@ -48,11 +49,12 @@ pub async fn login(
     // Сохраняем refresh токен в сессии
     let expires_at = (Utc::now() + Duration::days(state.config.jwt_refresh_ttl_days)).to_rfc3339();
     session_repo::create(
+        &access_claims.sid,
         &state.db,
         &access_claims.sub,
         &refresh_token,
         &expires_at,
-        None,
+        headers.get("user-agent").and_then(|v|v.to_str().ok()).filter(|v|v.len()<=512),
         None,
     ).await?;
 
@@ -91,7 +93,7 @@ pub async fn logout(
     State(state): State<Arc<AppState>>,
     auth_user: crate::middleware::AuthUser,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    session_repo::revoke_all_for_user(&state.db, &auth_user.id).await?;
+    session_repo::revoke(&state.db, &auth_user.sid).await?;
 
     Ok(Json(json!({
         "status": "success",

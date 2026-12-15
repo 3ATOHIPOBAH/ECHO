@@ -4,6 +4,8 @@ use chrono::{Utc, Duration};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Claims {
+    #[serde(default)]
+    pub sid: String,
     pub sub: String,      // user_id
     pub email: String,
     pub exp: usize,
@@ -15,6 +17,7 @@ impl Claims {
     pub fn new(user_id: &str, email: &str, token_type: &str, ttl: Duration) -> Self {
         let now = Utc::now();
         Self {
+            sid: uuid::Uuid::new_v4().to_string(),
             sub: user_id.to_string(),
             email: email.to_string(),
             exp: (now + ttl).timestamp() as usize,

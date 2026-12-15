@@ -245,6 +245,12 @@ export function App() {
     setAccountRevision(current => current + 1);
   }
 
+  useEffect(() => {
+    const end = () => {profileDialog.current?.close();setProfileOpen(false);resetAccountView();};
+    window.addEventListener('echo-session-ended',end);
+    return () => window.removeEventListener('echo-session-ended',end);
+  });
+
   async function switchSavedAccount(id: string) {
     if (connection?.livekit && !window.confirm('Выйти из звонка и сменить аккаунт?')) return;
     setSwitchingAccount(true);

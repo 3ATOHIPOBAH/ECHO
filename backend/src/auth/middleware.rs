@@ -6,6 +6,7 @@ use crate::error::AppError;
 
 #[derive(Debug, Clone)]
 pub struct AuthUser {
+    pub sid: String,
     pub id: String,
     pub email: String,
 }
@@ -41,6 +42,9 @@ pub async fn auth_middleware(
         return Err(AppError::Unauthorized);
     }
 
+    let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions WHERE id=? AND user_id=? AND revoked_at IS NULL AND datetime(expires_at)>CURRENT_TIMESTAMP)")
+        .bind(&claims.sid).bind(&claims.sub).fetch_one(&state.db).await?;
+    if !valid { return Err(AppError::Unauthorized); }
     // Проверяем что пользователь существует и активен
     let user = crate::repository::user_repo::get_by_id(&state.db, &claims.sub).await?
         .ok_or(AppError::UserNotFound)?;
@@ -54,6 +58,6 @@ pub async fn auth_middleware(
         return Err(AppError::Validation("Укажите дату рождения, чтобы продолжить".into()));
     }
 
-    request.extensions_mut().insert(AuthUser { id: user.id, email: user.email });
+    request.extensions_mut().insert(AuthUser { sid: claims.sid, id: user.id, email: user.email });
     Ok(next.run(request).await)
 }

@@ -5,6 +5,7 @@ pub mod rooms;
 pub mod participants;
 pub mod moderation;
 pub mod sessions;
+pub mod safety;
 pub mod health;
 pub mod profile;
 pub mod friends;
@@ -26,6 +27,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/v1/auth/refresh", axum::routing::post(crate::handlers::auth::refresh));
 
     let protected = Router::new()
+        .route("/api/v1/blocks", axum::routing::get(safety::blocks))
+        .route("/api/v1/blocks/:id", axum::routing::post(safety::block).delete(safety::unblock))
+        .route("/api/v1/reports", axum::routing::post(safety::report))
+        .route("/api/v1/account/delete", axum::routing::post(safety::erase))
         .route("/api/v1/social", axum::routing::post(social::status))
         .route("/api/v1/admin", axum::routing::get(social::overview).post(social::manage))
         .route("/api/v1/rooms/:id/pulse", axum::routing::post(social::pulse))

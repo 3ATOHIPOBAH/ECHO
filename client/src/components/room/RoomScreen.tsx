@@ -1,3 +1,4 @@
+import {SafetyActions} from '../Safety';
 import { useCallAudio } from '../../hooks/useCallAudio';
 import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -609,6 +610,7 @@ export function RoomScreen({
                   <p className="truncate text-sm font-medium" style={{color: profile.nickname_color ?? undefined}}>
                     <DiscoveryBadge text={profile.discovery_badge} /> <ProfileTag text={profile.annual_badge} color={profile.annual_badge_color} />{" "}{profile.username}{self?.id === profile.id ? ' · Вы' : ''}
                   </p>
+                  {self && self.id!==profile.id && <SafetyActions id={profile.id} name={profile.username}/>}
                   <ProfileTag text={profile.tag_text} color={profile.tag_color} />
                   {remote && <>
                     <input aria-label={`Громкость: ${profile.username}`} type="range" min="0" max="100"
