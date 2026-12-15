@@ -1,3 +1,4 @@
+import { useWallpaper, wallpaperStyle } from './hooks/useWallpaper';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { WelcomeScreen } from './components/welcome/WelcomeScreen';
 import { RoomScreen } from './components/room/RoomScreen';
@@ -74,6 +75,8 @@ export function App() {
   const [tileMessages, setTileMessages] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState('');
   const roomId = connection?.room.id;
+  const settingsRevision = useRef(0);
+  const wallpaper = useWallpaper(roomId, connection?.room.background);
   const activeChatRoom = useRef(roomId);
   activeChatRoom.current = roomId;
   const [unread, setUnread] = useState<ChannelUnread[]>([]);
@@ -184,7 +187,9 @@ export function App() {
       if (!active || pending) return;
       pending = true;
       try {
+        const revision = settingsRevision.current;
         const {room} = await apiClient.getRoom(roomId);
+        if (revision !== settingsRevision.current) return;
         if (active) setConnection(current => current?.room.id === roomId ? {...current, room} : current);
       } catch (reason) {
         if (active && reason instanceof ApiError && [401, 403, 404].includes(reason.status)) {
@@ -364,7 +369,7 @@ export function App() {
         {showRoom && mentionNotice}
         {notice && <p role="status" className="px-4 py-2 text-sm text-[#C8BFED]">{notice}</p>}
         {callError && <p role="alert" className="shrink-0 px-4 py-2 text-sm text-red-300">{callError}</p>}
-        <div className="flex min-h-0 flex-1" data-channel-background={room.background}>
+        <div className="flex min-h-0 flex-1" data-channel-background={room.background} data-photo={wallpaper ? "yes" : undefined} style={wallpaperStyle(wallpaper)}>
           <div hidden={compact && roomView === 'chat'}
             className="min-w-0 flex-1">
             <RoomScreen key={room.id} callAttempt={callAttempt} roomId={room.id} roomName={room.name} background={room.background}
@@ -396,8 +401,11 @@ export function App() {
               (roomView === id ? 'bg-[#2F2A4D] text-[#E1D9FF]' : 'text-[#A6B0C4]')}>{label}{id === 'chat' && !chatOpen && unreadHere > 0 &&
                 <span className="ml-1 rounded bg-[#443963] px-1">{unreadHere}</span>}</button>)}
         </nav>}
-        {channelSettings && <ChannelSettings room={room} onClose={() => setChannelSettings(false)}
-          onUpdate={updated => setConnection(current => current ? {...current, room: updated} : current)}
+        {channelSettings && <ChannelSettings room={room} wallpaper={wallpaper} onClose={() => setChannelSettings(false)}
+          onUpdate={updated => {
+            settingsRevision.current++;
+            setConnection(current => current?.room.id === updated.id ? {...current, room: updated} : current);
+          }}
           onDelete={() => {setNotice('Канал удалён'); leave();}} />}
         <dialog ref={profileDialog} aria-label="Настройки профиля" onClose={() => setProfileOpen(false)}
           className="echo-glass-settings max-h-[85dvh] w-[calc(100%-2rem)] max-w-xl overflow-auto p-4 text-white backdrop:bg-black/50">

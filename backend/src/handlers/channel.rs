@@ -252,6 +252,41 @@ pub async fn download(
         ("x-content-type-options", "nosniff"),
     ], bytes))
 }
+pub async fn wallpaper(
+    State(state): State<Arc<AppState>>, user: AuthUser, Path(room): Path<String>,
+) -> Result<impl axum::response::IntoResponse, AppError> {
+    require_member(&state.db, &room, &user.id).await?;
+    let image: Vec<u8> = sqlx::query_scalar("SELECT image FROM channel_wallpapers WHERE room_id = ?")
+        .bind(room).fetch_optional(&state.db).await?.ok_or(AppError::NotFound)?;
+    Ok(([
+        ("content-type", "image/jpeg"),
+        ("cache-control", "private, no-store"),
+        ("x-content-type-options", "nosniff"),
+    ], image))
+}
+
+#[cfg(test)]
+#[test]
+fn rejects_invalid_channel_wallpapers() {
+    assert!(decode_wallpaper("https://example.com/image.jpg").is_none());
+    assert!(decode_wallpaper("data:image/jpeg;base64,/9j/2Q==").is_none());
+    assert!(decode_wallpaper(&format!("data:image/jpeg;base64,{}", "A".repeat(614_401))).is_none());
+}
+
+fn decode_wallpaper(value: &str) -> Option<Vec<u8>> {
+    let encoded = value.strip_prefix("data:image/jpeg;base64,")?;
+    if encoded.len() > 614_400 { return None; }
+    let bytes = STANDARD.decode(encoded).ok()?;
+    if !bytes.starts_with(&[0xff, 0xd8]) || !bytes.ends_with(&[0xff, 0xd9]) { return None; }
+    let mut decoder = jpeg_decoder::Decoder::new(bytes.as_slice());
+    decoder.set_max_decoding_buffer_size(1920 * 1920 * 3);
+    decoder.read_info().ok()?;
+    let info = decoder.info()?;
+    if info.width > 1920 || info.height > 1920 { return None; }
+    decoder.decode().ok()?;
+    Some(bytes)
+}
+
 #[derive(Deserialize, Serialize)]
 pub struct Settings {
     name: String,
@@ -278,18 +313,44 @@ pub async fn settings(
         !avatar.is_empty() && !crate::handlers::profile::valid_avatar(avatar)) {
         return Err(AppError::Validation("Аватар должен быть компактным изображением PNG".into()));
     }
-    let background = input.background.as_deref();
-    if background.is_some_and(|value| !matches!(value, "" | "aurora" | "dusk")) {
-        return Err(AppError::Validation("Выберите доступный фон канала".into()));
+    require_owner(&state.db, &room, &user.id).await?;
+    let mut choice = input.background;
+    let mut upload = None;
+    if let Some(value) = choice.take() {
+        if matches!(value.as_str(), "" | "aurora" | "dusk") {
+            choice = Some(value);
+        } else if value.starts_with("custom:") {
+            // Existing clients can echo the current reference when editing other fields.
+            let current: Option<String> = sqlx::query_scalar("SELECT background FROM rooms WHERE id = ?")
+                .bind(&room).fetch_one(&state.db).await?;
+            if current.as_deref() != Some(value.as_str()) {
+                return Err(AppError::Validation("Обновите настройки канала".into()));
+            }
+        } else {
+            let bytes = tokio::task::spawn_blocking(move || decode_wallpaper(&value)).await
+                .ok().flatten().ok_or_else(|| AppError::Validation("Некорректное изображение фона".into()))?;
+            upload = Some(bytes);
+            choice = Some(format!("custom:{}", uuid::Uuid::new_v4()));
+        }
     }
+    let mut tx = state.db.begin().await?;
     let (description, avatar, background) = sqlx::query_as::<_, (Option<String>, Option<String>, Option<String>)>(
         "UPDATE rooms SET name = ?, is_public = ?, description = NULLIF(COALESCE(?, description), ''),
          avatar = NULLIF(COALESCE(?, avatar), ''), background = NULLIF(COALESCE(?, background), ''),
          updated_at = datetime('now')
          WHERE id = ? AND owner_id = ? AND is_active = 1 AND is_permanent = 1
          RETURNING description, avatar, background",
-    ).bind(name).bind(input.is_public).bind(description).bind(&input.avatar).bind(background)
-        .bind(room).bind(user.id).fetch_optional(&state.db).await?.ok_or(AppError::Forbidden)?;
+    ).bind(name).bind(input.is_public).bind(description).bind(&input.avatar).bind(&choice)
+        .bind(&room).bind(user.id).fetch_optional(&mut *tx).await?.ok_or(AppError::Forbidden)?;
+    if let Some(bytes) = upload {
+        sqlx::query("INSERT INTO channel_wallpapers(room_id, image) VALUES (?, ?)
+                     ON CONFLICT(room_id) DO UPDATE SET image = excluded.image")
+            .bind(&room).bind(bytes).execute(&mut *tx).await?;
+    } else if choice.is_some() {
+        sqlx::query("DELETE FROM channel_wallpapers WHERE room_id = ?")
+            .bind(&room).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
     Ok(Json(Settings {name: name.into(), is_public: input.is_public, description, avatar, background}))
 }
 

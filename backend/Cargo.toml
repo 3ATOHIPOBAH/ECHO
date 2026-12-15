@@ -30,6 +30,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 validator = { version = "0.16", features = ["derive"] }
 dashmap = "6"
+jpeg-decoder = { version = "0.3", default-features = false }
 
 [dev-dependencies]
 anyhow = "1"

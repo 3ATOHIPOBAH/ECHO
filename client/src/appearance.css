@@ -111,3 +111,15 @@
 .echo-light .echo-metric[data-tone="neutral"] { color: var(--echo-muted); }
 .echo-light ::-webkit-scrollbar-track { background: #efeafa; }
 .echo-light ::-webkit-scrollbar-thumb { background: #b6a9ce; }
+
+[data-photo="yes"] { --echo-veil: #090d20a6; --echo-chat-veil: #101524de; }
+.echo-light [data-photo="yes"] { --echo-veil: #f5f3ffc2; --echo-chat-veil: #faf8ffe3; }
+[data-photo="yes"] .echo-settings-scene[data-channel-background],
+.echo-settings-scene[data-channel-background][data-photo="yes"] {
+  background: linear-gradient(var(--echo-veil), var(--echo-veil)), var(--echo-photo) center / cover no-repeat;
+}
+[data-channel-background][data-photo="yes"] .echo-room-chat {
+  background-image: linear-gradient(var(--echo-chat-veil), var(--echo-chat-veil)), var(--echo-photo);
+  background-position: center;
+  background-size: cover;
+}

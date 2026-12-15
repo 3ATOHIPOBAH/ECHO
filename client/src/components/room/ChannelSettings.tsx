@@ -1,3 +1,4 @@
+import { prepareWallpaper, wallpaperStyle } from '../../hooks/useWallpaper';
 import { useEffect, useState, type FormEvent } from 'react';
 import { apiClient, serverAddress, type ChannelAccess, type RoomInfo } from '../../services/api';
 import { Toggle } from '../settings/Toggle';
@@ -5,13 +6,16 @@ import { prepareAvatar } from '../../services/avatar';
 
 const field = 'w-full rounded-lg bg-[#283247] px-3 py-2 text-sm';
 
-export function ChannelSettings({room, onClose, onUpdate, onDelete}: {
-  room: RoomInfo; onClose: () => void; onUpdate: (room: RoomInfo) => void; onDelete: () => void;
+export function ChannelSettings({room, wallpaper, onClose, onUpdate, onDelete}: {
+  wallpaper: string; room: RoomInfo; onClose: () => void; onUpdate: (room: RoomInfo) => void; onDelete: () => void;
 }) {
   const [name, setName] = useState(room.name);
   const [description, setDescription] = useState(room.description ?? '');
   const [avatar, setAvatar] = useState(room.avatar ?? '');
   const [background, setBackground] = useState(room.background ?? '');
+  const pendingPhoto = background.startsWith('data:image/jpeg;base64,');
+  const custom = pendingPhoto || background.startsWith('custom:');
+  const preview = pendingPhoto ? background : custom ? wallpaper : '';
   const [listed, setListed] = useState(room.is_public);
   const [username, setUsername] = useState('');
   const [busy, setBusy] = useState(false);
@@ -64,6 +68,7 @@ export function ChannelSettings({room, onClose, onUpdate, onDelete}: {
         const updated = await apiClient.updateChannel(room.id, {
           name: name.trim(), is_public: listed, description: description.trim(), avatar, background,
         });
+        setBackground(updated.background ?? '');
         onUpdate({...room, ...updated});
         setStatus('Настройки сохранены');
       })}>
@@ -87,13 +92,32 @@ export function ChannelSettings({room, onClose, onUpdate, onDelete}: {
           {avatar && <button type="button" disabled={busy} onClick={() => setAvatar('')}>Убрать</button>}
         </div>
         <label className="block text-sm">Фон канала
-          <select className={field} value={background} onChange={event => setBackground(event.target.value)}>
+          <select className={field} disabled={busy} value={custom ? 'custom' : background} onChange={event => {setStatus(''); setError(''); setBackground(event.target.value);}}>
+            {custom && <option value="custom">Свой фон</option>}
             <option value="">Абстракция ECHO</option>
             <option value="aurora">Северное сияние</option>
             <option value="dusk">Сумерки</option>
           </select>
         </label>
-        <div className="echo-settings-scene h-14 rounded-xl" data-channel-background={background} aria-hidden="true" />
+        <div className="echo-settings-scene flex h-28 items-end justify-between rounded-2xl p-3"
+          data-channel-background={custom ? 'custom' : background} data-photo={preview ? 'yes' : undefined}
+          style={wallpaperStyle(preview)}>
+          <label className="relative cursor-pointer overflow-hidden rounded-xl bg-black/60 px-3 py-2 text-sm text-white focus-within:ring-2">
+            {custom ? 'Заменить фон' : 'Загрузить свой фон'}
+            <input type="file" className="absolute inset-0 h-full cursor-pointer opacity-0" disabled={busy}
+              accept="image/jpeg,image/png,image/webp" onChange={event => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                if (file) void run(async () => {
+                  setBackground(await prepareWallpaper(file));
+                  setStatus('Предпросмотр готов. Нажмите «Сохранить», чтобы применить фон.');
+                });
+              }} />
+          </label>
+          {custom && <button type="button" className="rounded-xl bg-black/60 px-3 py-2 text-sm text-white"
+            disabled={busy} onClick={() => {setStatus(''); setError(''); setBackground('');}}>Убрать</button>}
+        </div>
+        <p className="text-xs text-[#A6B0C4]">JPG, PNG или WebP до 10 МБ. После сохранения фон увидят все участники канала.</p>
         <Toggle label="Показывать всем в списке каналов" checked={listed} onChange={event => setListed(event.target.checked)} />
         <p className="text-xs text-[#A6B0C4]">Скрытый канал открывается по коду или приглашению.</p>
         <button type="submit" disabled={busy} className="rounded-lg bg-[#7056C8] px-3 py-2 text-sm">Сохранить</button>
@@ -149,8 +173,10 @@ export function ChannelSettings({room, onClose, onUpdate, onDelete}: {
         })}>Подтвердить удаление</button>
         <button type="button" disabled={busy} onClick={() => setConfirm(false)}>Отмена</button>
       </div> : <button type="button" disabled={busy} className="echo-settings-danger text-sm" onClick={() => setConfirm(true)}>Удалить канал</button>}
-      {status && <p role="status" className="text-sm text-green-300">{status}</p>}
-      {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+      {(status || error) && <p role={error ? 'alert' : 'status'}
+        className={'sticky bottom-0 z-10 rounded-xl px-3 py-2 text-sm text-white shadow-lg ' + (error ? 'bg-[#852d49]' : 'bg-[#1a6756]')}>
+        {error || status}
+      </p>}
     </section>
   </div>;
 }

@@ -411,6 +411,10 @@ class ApiClient {
     return (await this.request(`/api/v1/rooms/${encodeURIComponent(roomId)}/messages/${messageId}/file`, {signal})).blob();
   }
 
+  async channelWallpaper(id: string, signal: AbortSignal) {
+    return (await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/background`, {signal})).blob();
+  }
+
   async updateChannel(id: string, settings: { name: string; is_public: boolean; description: string; avatar: string; background: string }):
     Promise<Pick<RoomInfo, 'name' | 'is_public' | 'description' | 'avatar' | 'background'>> {
     return (await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/settings`, {

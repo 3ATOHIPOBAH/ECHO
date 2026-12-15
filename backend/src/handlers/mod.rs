@@ -50,6 +50,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/v1/rooms/:id/messages", axum::routing::get(channel::history).post(channel::send)
             .layer(axum::extract::DefaultBodyLimit::max(7_100_000)))
         .route("/api/v1/rooms/:id/messages/:message_id/file", axum::routing::get(channel::download))
+        .route("/api/v1/rooms/:id/background", axum::routing::get(channel::wallpaper))
         .route("/api/v1/rooms/:id/settings", axum::routing::post(channel::settings))
         .route("/api/v1/rooms/:id/invitations", axum::routing::post(channel::invite))
 
