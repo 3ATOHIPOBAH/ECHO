@@ -1,3 +1,4 @@
+import { useCallAudio } from '../../hooks/useCallAudio';
 import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { microphoneDefaults, LiveKitService, LiveKitConfig, LiveKitEvents } from '../../services/livekit';
@@ -14,6 +15,7 @@ import { claimMicrophoneHint } from '../../services/microphonePreferences';
 import './call-stage.css';
 
 interface RoomScreenProps {
+  callAttempt: number;
   roomId: string;
   roomName: string;
   background?: string | null;
@@ -35,7 +37,7 @@ interface RoomScreenProps {
 }
 
 export function RoomScreen({
-  roomId, roomName, background, participantsWidth, participantsSeparator, call, accountId, startWithMicrophone, compact, showPeople, joiningCall,
+  callAttempt, roomId, roomName, background, participantsWidth, participantsSeparator, call, accountId, startWithMicrophone, compact, showPeople, joiningCall,
   tileMessages, profiles, onProfiles, onOpenProfile, onPauseCall, onJoinCall, onLeave,
 }: RoomScreenProps) {
   const [voice, setVoice] = useState<string[] | null>(null);
@@ -184,6 +186,7 @@ export function RoomScreen({
   const [connectionDetail, setConnectionDetail] = useState('');
   const [connectionStatus, setConnectionStatus] = useState<'connected' | 'connecting' | 'disconnected'>('connecting');
 
+  const {blocked, resume} = useCallAudio(serviceRef, mediaContainer, !!call && connectionStatus === 'connected', deafened);
   const token = call?.token;
   const {held: speakingKey, error: pttError} = usePushToTalk(Boolean(token) && ptt && connectionStatus === 'connected', pttKey);
   const desiredMic = useRef(false);
@@ -215,8 +218,11 @@ export function RoomScreen({
     setConnectionDetail('');
     setScreens([]);
     setPinned(null);
-    deafenRef.current = false;
-    setDeafened(false);
+    setParticipants([]);
+    setSpeakers([]);
+    setCamera(false);
+    clearShare();
+    setMediaError('');
     const service = new LiveKitService();
     serviceRef.current = service;
     const elements = new Map<string, HTMLMediaElement>();
@@ -340,7 +346,7 @@ export function RoomScreen({
       remoteElements.current.clear();
       void service.disconnect();
     };
-  }, [roomId, token, roomUrl, startWithMicrophone]);
+  }, [roomId, token, roomUrl, startWithMicrophone, callAttempt]);
 
   useEffect(() => {
     const element = cameraVideo.current;
@@ -474,6 +480,8 @@ export function RoomScreen({
     setMic(false);
     setCamera(false);
     clearShare();
+    deafenRef.current = false;
+    setDeafened(false);
     onPauseCall();
   }
 
@@ -647,6 +655,15 @@ export function RoomScreen({
           </div>
         </div>
         <div className="echo-call-dock shrink-0 border-t border-[#d5ccff33] p-3">
+          {blocked && !deafened && <button type="button" className="echo-resume" onClick={() => void resume()}>
+            Возобновить звук звонка
+          </button>}
+          {connectionStatus === 'disconnected' && <div className="text-center text-sm">
+            <p role="status">{connectionDetail || 'Связь прервалась'}</p>
+            <button type="button" className="echo-resume" disabled={joiningCall} onClick={onJoinCall}>
+              {joiningCall ? 'Подключение…' : 'Вернуться в звонок без микрофона'}
+            </button>
+          </div>}
           <div className="echo-call-toolbar" aria-label="Управление звонком">
             <button type="button" className="echo-call-control" aria-pressed={mic} data-off={!mic}
               aria-label={mic ? 'Выключить микрофон' : 'Включить микрофон'}

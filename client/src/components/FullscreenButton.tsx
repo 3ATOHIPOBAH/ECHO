@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
-export function FullscreenButton() {
+import { CallIcon } from './room/CallIcon';
+
+export function FullscreenButton({icon = false}: {icon?: boolean}) {
   const [fullscreen, setFullscreen] = useState(false);
   const [error, setError] = useState(false);
   const pending = useRef(false);
@@ -47,11 +49,12 @@ export function FullscreenButton() {
     };
   }, [fullscreen, setMode]);
 
+  const label = fullscreen ? 'Выйти из полноэкранного режима' : 'На весь экран';
   return <span className="inline-flex items-center gap-2">
     {error && <small role="alert" className="text-red-300">Режим недоступен</small>}
-    <button type="button" aria-pressed={fullscreen} title="F11" onClick={() => void setMode()}
-      className="rounded-lg bg-[#283247] px-3 py-1.5 text-sm">
-      {fullscreen ? 'Выйти из полноэкранного' : 'На весь экран'}
+    <button type="button" aria-pressed={fullscreen} aria-label={label} title={label + " (F11)"} onClick={() => void setMode()}
+      className={icon ? 'echo-room-action' : 'rounded-lg bg-[#283247] px-3 py-1.5 text-sm'}>
+      {icon ? <CallIcon name={fullscreen ? 'restore' : 'fullscreen'} /> : label}
     </button>
   </span>;
 }

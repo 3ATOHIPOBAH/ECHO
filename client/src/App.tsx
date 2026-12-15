@@ -9,6 +9,7 @@ import { BirthDateFields, readBirthDate } from './components/BirthDateFields';
 import { FullscreenButton } from './components/FullscreenButton';
 import { RoomChat } from './components/room/RoomChat';
 import { PanelResizer, usePanelWidth } from './components/room/PanelResizer';
+import { CallIcon } from './components/room/CallIcon';
 import { ChannelNotifications } from './components/room/ChannelNotifications';
 import { ChannelSettings } from './components/room/ChannelSettings';
 import { useCompactLayout } from './hooks/useCompactLayout';
@@ -66,6 +67,8 @@ export function App() {
   const [channelSettings, setChannelSettings] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const profileDialog = useRef<HTMLDialogElement>(null);
+  const codeDialog = useRef<HTMLDialogElement>(null);
+  const [callAttempt, setCallAttempt] = useState(0);
   const [peopleVisible, setPeopleVisible] = useState(false);
   const [chatVisible, setChatVisible] = useState(true);
   const [tileMessages, setTileMessages] = useState<Record<string, string>>({});
@@ -261,8 +264,10 @@ export function App() {
       const joined = await apiClient.joinRoom(roomId);
       if (activeChatRoom.current !== roomId) return;
       if (currentAccount) setAccountId(currentAccount);
+      const retry = !!connection?.livekit;
+      if (retry) setCallAttempt(value => value + 1);
       setConnection(current => current?.room.id === roomId ? {
-        ...joined, startWithMicrophone: Boolean(currentAccount && microphoneOnJoin(currentAccount)),
+        ...joined, startWithMicrophone: Boolean(!retry && currentAccount && microphoneOnJoin(currentAccount)),
       } : current);
       setPeopleVisible(false);
       setChatVisible(false);
@@ -322,23 +327,32 @@ export function App() {
         <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-[#2B3344] bg-[#192334] px-4 py-2">
           <HomeButton onClick={goHome} />
           <strong className="min-w-0 flex-1 truncate">{room.name}</strong>
-          <span className="shrink-0 text-xs text-[#A6B0C4]">Код <strong>{room.code}</strong></span>
-          {!compact && <>
-            {livekit && <button type="button" aria-pressed={peopleVisible} onClick={() => setPeopleVisible(value => !value)}>
-              {peopleVisible ? 'Скрыть участников' : 'Участники'}
-            </button>}
-            <button type="button" aria-pressed={chatVisible} onClick={() => setChatVisible(!chatVisible)}>
-              {chatVisible ? 'Скрыть чат' : 'Открыть чат'}
-              {!chatVisible && unreadHere > 0 &&
-                <span className="ml-1 rounded bg-[#443963] px-1">{unreadHere}</span>}
-            </button>
-            <FullscreenButton />
-          </>}
-          {room.is_permanent && <ChannelNotifications key={room.id} id={room.id} />}
-          {room.is_permanent && accountId === room.owner_id &&
-            <button type="button" aria-label="Настройки канала" onClick={() => setChannelSettings(true)}>
-              {compact ? 'Настроить' : 'Настройки канала'}
-            </button>}
+          <div className="flex items-center gap-1" role="group" aria-label="Действия канала">
+            <button type="button" className="echo-room-action" title="Код комнаты" aria-label="Код комнаты"
+              onClick={() => codeDialog.current?.showModal()}><CallIcon name="code" /></button>
+            <dialog ref={codeDialog} className="echo-glass-settings m-auto rounded-2xl p-5 text-center" aria-label="Код комнаты">
+              <p>Код комнаты</p>
+              <strong className="my-4 block select-all text-2xl tracking-widest">{room.code}</strong>
+              <form method="dialog"><button type="submit" className="rounded-xl bg-[#7056C8] px-5 py-2 text-white">Закрыть</button></form>
+            </dialog>
+            {!compact && <>
+              {livekit && <button type="button" className="echo-room-action" aria-pressed={peopleVisible}
+                aria-label={peopleVisible ? 'Скрыть участников' : 'Показать участников'}
+                title={peopleVisible ? 'Скрыть участников' : 'Показать участников'}
+                onClick={() => setPeopleVisible(value => !value)}><CallIcon name="people" /></button>}
+              <button type="button" className="echo-room-action" aria-pressed={chatVisible}
+                aria-label={chatVisible ? 'Скрыть чат' : 'Открыть чат'} title={chatVisible ? 'Скрыть чат' : 'Открыть чат'}
+                onClick={() => setChatVisible(value => !value)}>
+                <CallIcon name="chat" />
+                {!chatVisible && unreadHere > 0 && <span className="absolute -right-1 -top-1 rounded-full bg-[#7056C8] px-1 text-xs text-white">{unreadHere > 99 ? '99+' : unreadHere}</span>}
+              </button>
+              <FullscreenButton icon />
+            </>}
+            {room.is_permanent && <ChannelNotifications key={room.id} id={room.id} />}
+            {room.is_permanent && accountId === room.owner_id &&
+              <button type="button" className="echo-room-action" aria-label="Настройки канала" title="Настройки канала"
+                onClick={() => setChannelSettings(true)}><CallIcon name="settings" /></button>}
+          </div>
         </header>
         {compact && roomView === 'chat' && !livekit &&
           <div className="shrink-0 border-b border-[#2B3344] bg-[#192334] px-4 py-2">
@@ -353,7 +367,7 @@ export function App() {
         <div className="flex min-h-0 flex-1" data-channel-background={room.background}>
           <div hidden={compact && roomView === 'chat'}
             className="min-w-0 flex-1">
-            <RoomScreen key={room.id} roomId={room.id} roomName={room.name} background={room.background}
+            <RoomScreen key={room.id} callAttempt={callAttempt} roomId={room.id} roomName={room.name} background={room.background}
               participantsWidth={participantsPanel.width}
               participantsSeparator={<PanelResizer label="Ширина списка участников" panel={participantsPanel} direction={1} />}
               call={livekit} startWithMicrophone={connection.startWithMicrophone} accountId={accountId} tileMessages={tileMessages}

@@ -164,3 +164,28 @@ body {
   background: #572837;
   color: #ffd2d9;
 }
+
+.echo-room-action {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2.45rem;
+  height: 2.45rem;
+  border: 1px solid transparent;
+  border-radius: .85rem;
+  color: #ced4ea;
+  cursor: pointer;
+}
+.echo-room-action svg { width: 1.25rem; height: 1.25rem; }
+.echo-room-action:is(:hover, :focus-within, [aria-pressed=true]) {
+  background: #9682fa29; color: #e0d9ff; border-color: #b7aaff45;
+}
+.echo-room-action:focus-within { outline: 2px solid #aa98ff; }
+.echo-compact .echo-room-action { width: 44px; height: 44px; }
+.echo-light .echo-room-action { color: #483878; }
+.echo-light .echo-room-action[aria-pressed=true] { background: #dcd4ff; color: #3d2488; }
+.echo-resume {
+  display: block; margin: .4rem auto .7rem; padding: .65rem 1rem;
+  border-radius: 1rem; background: #6047bc; color: white; font-size: .9rem;
+}
