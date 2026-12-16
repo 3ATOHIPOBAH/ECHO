@@ -8,7 +8,7 @@ async fn test_room_hub_join_leave() {
     let hub = RoomHub::new();
 
     // Присоединяем пользователя к комнате
-    let rx = hub.join("room-1".to_string(), "user-1".to_string()).await;
+    let mut rx = hub.join("room-1".to_string(), "user-1".to_string()).await;
 
     // Проверяем что участники комнаты содержат пользователя
     let participants = hub.get_room_participants("room-1").await;
@@ -42,7 +42,7 @@ async fn test_room_hub_broadcast() {
 
     // Присоединяем двух пользователей
     let rx1 = hub.join("room-1".to_string(), "user-1".to_string()).await;
-    let rx2 = hub.join("room-1".to_string(), "user-2".to_string()).await;
+    let mut rx2 = hub.join("room-1".to_string(), "user-2".to_string()).await;
 
     // Рассылаем сообщение всем кроме user-1
     hub.broadcast_to_room(

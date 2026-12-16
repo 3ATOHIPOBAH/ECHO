@@ -58,6 +58,10 @@ pub async fn login(
         None,
     ).await?;
 
+    let device = req.device_id.as_deref().and_then(|id| uuid::Uuid::parse_str(id).ok())
+        .map(|id| id.to_string()).unwrap_or_else(|| headers.get("user-agent")
+            .and_then(|v| v.to_str().ok()).unwrap_or("unknown").to_string());
+    super::mail::login_notice(state.clone(), access_claims.sub.clone(), device);
     Ok(Json(json!({
         "status": "success",
         "access_token": access_token,

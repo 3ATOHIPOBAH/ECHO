@@ -1,3 +1,4 @@
+import { EmailAction } from '../EmailAction';
 import {EmojiStyle} from '../EmojiStyle';
 import {Customize} from '../Community';
 import {Security} from '../Safety';
@@ -78,6 +79,7 @@ export function AccountSettings({onProfileSaved}: {onProfileSaved: () => void}) 
   return <section className="echo-glass-settings w-full max-w-xl space-y-4 p-5">
     <h2 className="text-xl font-semibold">Аккаунт</h2>
     {!apiClient.isSignedIn() && <p>Войди в ECHO, чтобы изменить профиль.</p>}
+    {ready && <EmailAction />}
     {ready && <form className="space-y-3" onSubmit={event => void save(event)}>
       <div className="flex flex-wrap items-center gap-3">
         {avatar ? <img src={avatar} alt="Ваш аватар" className="h-16 w-16 rounded-full object-cover" /> :

@@ -29,12 +29,10 @@ impl RoomHub {
     }
 
     pub async fn leave(&self, room_id: &str, user_id: &str) {
-        if let Some(mut room) = self.rooms.get_mut(room_id) {
+        self.rooms.remove_if(room_id, |_, room| {
             room.clients.remove(user_id);
-            if room.clients.is_empty() {
-                self.rooms.remove(room_id);
-            }
-        }
+            room.clients.is_empty()
+        });
     }
 
     pub async fn send_to_user(&self, room_id: &str, user_id: &str, message: WsSignal) {

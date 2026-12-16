@@ -26,6 +26,7 @@ pub struct CreateUserRequest {
 
 #[derive(Debug, Deserialize)]
 pub struct LoginRequest {
+    pub device_id: Option<String>,
     pub email: String,
     pub password: String,
 }

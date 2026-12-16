@@ -1,3 +1,4 @@
+import { EmailAction } from '../EmailAction';
 import {ProfileButton} from '../Community';
 import {SafetyActions} from '../Safety';
 import { Agreement } from '../Agreement';
@@ -129,6 +130,7 @@ export function WelcomeScreen({ onDirect, directUnread, onRoom, unread, onSessio
           <p className="mt-2 text-[#A0A4A8]">{webSignIn ? (registering ? 'Укажите почту, ник и пароль.' : 'Введите почту и пароль.') : signedIn ? null : 'Голосовые комнаты'}</p>
         </header>
         {signedIn ? <>
+            {registering && <EmailAction auto />}
             <details open={inviteLink ? true : undefined} className="rounded-lg bg-[#192334] p-3">
               <summary>Приглашение по ссылке</summary>
               <form className="mt-2 flex flex-wrap gap-2" onSubmit={event => submit(event, async () => {
@@ -243,6 +245,7 @@ export function WelcomeScreen({ onDirect, directUnread, onRoom, unread, onSessio
               </div>
             </div>
           </form>
+          {!registering && <EmailAction reset />}
         </>}
         {error && <p role="alert" className="text-sm text-[#FF737F]">{error}</p>}
       </div>

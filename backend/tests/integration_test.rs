@@ -1,7 +1,7 @@
 use axum::body::Body;
-use http::{Request, StatusCode};
+use axum::http::{self, Request, StatusCode};
 use tower::ServiceExt;
-use echo_backend::app;
+use echo_backend::handlers::router as app;
 use std::sync::Arc;
 use echo_backend::state::AppState;
 use echo_backend::config::Config;
@@ -50,7 +50,7 @@ async fn test_health_check() {
         .body(Body::empty())
         .unwrap();
 
-    let response = app.oneshot(request).await.unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
 }
 
@@ -62,6 +62,7 @@ async fn test_register_user() {
     let body = r#"{
         "email": "test@example.com",
         "username": "testuser",
+        "birth_date": "1998-02-01",
         "password": "SecurePass123"
     }"#;
 
@@ -72,7 +73,7 @@ async fn test_register_user() {
         .body(Body::from(body))
         .unwrap();
 
-    let response = app.oneshot(request).await.unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
 }
 
@@ -84,6 +85,7 @@ async fn test_register_duplicate_email() {
     let body = r#"{
         "email": "test@example.com",
         "username": "testuser",
+        "birth_date": "1998-02-01",
         "password": "SecurePass123"
     }"#;
 
@@ -94,7 +96,7 @@ async fn test_register_duplicate_email() {
         .body(Body::from(body))
         .unwrap();
 
-    let response = app.oneshot(request).await.unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
 
     // Повторная регистрация с тем же email
@@ -105,7 +107,7 @@ async fn test_register_duplicate_email() {
         .body(Body::from(body))
         .unwrap();
 
-    let response = app.oneshot(request).await.unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
 
@@ -118,6 +120,7 @@ async fn test_create_and_get_room() {
     let register_body = r#"{
         "email": "owner@example.com",
         "username": "owner",
+        "birth_date": "1998-02-01",
         "password": "SecurePass123"
     }"#;
 
@@ -128,7 +131,7 @@ async fn test_create_and_get_room() {
         .body(Body::from(register_body))
         .unwrap();
 
-    app.oneshot(register_request).await.unwrap();
+    app.clone().oneshot(register_request).await.unwrap();
 
     // Логинимся
     let login_body = r#"{
@@ -143,11 +146,11 @@ async fn test_create_and_get_room() {
         .body(Body::from(login_body))
         .unwrap();
 
-    let login_response = app.oneshot(login_request).await.unwrap();
+    let login_response = app.clone().oneshot(login_request).await.unwrap();
     assert_eq!(login_response.status(), StatusCode::OK);
 
     // Получаем токен из ответа
-    let body = hyper::body::to_bytes(login_response.into_body()).await.unwrap();
+    let body = axum::body::to_bytes(login_response.into_body(), 1024 * 1024).await.unwrap();
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let token = json["access_token"].as_str().unwrap();
 
@@ -166,12 +169,12 @@ async fn test_create_and_get_room() {
         .body(Body::from(create_body))
         .unwrap();
 
-    let create_response = app.oneshot(create_request).await.unwrap();
+    let create_response = app.clone().oneshot(create_request).await.unwrap();
     assert_eq!(create_response.status(), StatusCode::OK);
 
     // Получаем комнату
     let create_body_json: serde_json::Value = serde_json::from_slice(
-        &hyper::body::to_bytes(create_response.into_body()).await.unwrap()
+        &axum::body::to_bytes(create_response.into_body(), 1024 * 1024).await.unwrap()
     ).unwrap();
     let room_id = create_body_json["room"]["id"].as_str().unwrap();
 
@@ -182,7 +185,7 @@ async fn test_create_and_get_room() {
         .body(Body::empty())
         .unwrap();
 
-    let get_response = app.oneshot(get_request).await.unwrap();
+    let get_response = app.clone().oneshot(get_request).await.unwrap();
     assert_eq!(get_response.status(), StatusCode::OK);
 }
 

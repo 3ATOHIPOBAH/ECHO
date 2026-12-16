@@ -1,4 +1,5 @@
 pub mod auth;
+mod mail;
 pub mod social;
 pub mod channel;
 pub mod rooms;
@@ -21,6 +22,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         // Health
         .route("/health", axum::routing::get(crate::handlers::health::health_check))
 
+        .route("/api/v1/auth/reset-code", axum::routing::post(mail::reset_code))
+        .route("/api/v1/auth/reset-password", axum::routing::post(mail::reset_password))
         // Auth (публичные)
         .route("/api/v1/auth/register", axum::routing::post(crate::handlers::auth::register))
         .route("/api/v1/auth/login", axum::routing::post(crate::handlers::auth::login))
@@ -37,6 +40,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/v1/admin", axum::routing::get(social::overview).post(social::manage))
         .route("/api/v1/rooms/:id/pulse", axum::routing::post(social::pulse))
         .route("/api/v1/rooms/:id/messages/:message_id/change", axum::routing::post(social::change))
+        .route("/api/v1/auth/email", axum::routing::get(mail::status).post(mail::verify))
         .route("/api/v1/auth/logout", axum::routing::post(crate::handlers::auth::logout))
         .route("/api/v1/auth/me", axum::routing::get(crate::handlers::auth::me))
 

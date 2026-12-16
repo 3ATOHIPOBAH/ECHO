@@ -280,6 +280,15 @@ class ApiClient {
     await this.request('/health', {signal: AbortSignal.timeout(signInTimeoutMs)});
   }
 
+  async emailStatus(): Promise<{email:string; verified:boolean; enabled:boolean}> {
+    return (await this.request('/api/v1/auth/email')).json();
+  }
+
+  async emailAction(action: 'email' | 'reset-code' | 'reset-password', data: Record<string,string>) {
+    const options = {method:'POST', body:JSON.stringify(data), signal:AbortSignal.timeout(12000)};
+    await this.request('/api/v1/auth/' + action, options, action === 'email' ? this.token : null);
+  }
+
   async register(email: string, username: string, password: string, birth_date: string) {
     const response = await this.request('/api/v1/auth/register', {
       method: 'POST',
@@ -301,10 +310,15 @@ class ApiClient {
 
   async login(email: string, password: string, remember = false) {
     const origin = serverAddress();
+    let device_id: string | undefined;
+    try {
+      device_id = localStorage.getItem('echo.device') || crypto.randomUUID();
+      localStorage.setItem('echo.device', device_id);
+    } catch { /* Older clients fall back to the browser signature. */ }
     const response = await this.request('/api/v1/auth/login', {
       method: 'POST',
       signal: AbortSignal.timeout(signInTimeoutMs),
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, device_id }),
     }, null, origin);
     const {access_token, refresh_token} = await response.json();
     let accountId: string | null = null;
