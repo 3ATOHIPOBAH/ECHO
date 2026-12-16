@@ -82,9 +82,9 @@ export function AccountSettings({onProfileSaved}: {onProfileSaved: () => void}) 
       <div className="flex flex-wrap items-center gap-3">
         {avatar ? <img src={avatar} alt="Ваш аватар" className="h-16 w-16 rounded-full object-cover" /> :
           <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[#6C5CE7] text-2xl">{username.charAt(0).toUpperCase()}</span>}
-        <label className="min-w-0 flex-1 text-sm">Аватар · GIF до 256 КБ, 512 × 512
+        <label className="min-w-0 flex-1 text-sm">Аватар · автоматическое сжатие
           <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" disabled={busy}
-            onChange={event => void selectAvatar(event.target.files?.[0])} className="block max-w-full" />
+            onChange={event => {void selectAvatar(event.target.files?.[0]);event.target.value='';}} className="block max-w-full" />
         </label>
       </div>
       {avatar && <button type="button" disabled={busy} onClick={() => setAvatar(null)}>Убрать аватар</button>}

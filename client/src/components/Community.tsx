@@ -1,3 +1,4 @@
+import {resizeProfileImage} from '../services/avatar';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {apiClient,type Card,type RoomMessage} from '../services/api';
 import {SafetyActions} from './Safety';
@@ -39,19 +40,6 @@ export function ProfileButton({id,children,className,name}:{id:string;children:R
   </>;
 }
 
-async function makeBanner(file:File){
-  if(file.size>8*1024*1024) throw new Error();
-  const image=await createImageBitmap(file);
-  const canvas=document.createElement('canvas');
-  canvas.width=900;
-  canvas.height=300;
-  const scale=Math.max(900/image.width,300/image.height);
-  const w=image.width*scale,h=image.height*scale;
-  canvas.getContext('2d')!.drawImage(image,(900-w)/2,(300-h)/2,w,h);
-  image.close();
-  return canvas.toDataURL('image/jpeg',0.82);
-}
-
 export function Customize({id}:{id:string}){
   const [card,setCard]=useState<Card>();
   const [status,setStatus]=useState('');
@@ -65,16 +53,16 @@ export function Customize({id}:{id:string}){
   return <section className="space-y-3 border-t border-white/10 pt-4 text-sm">
     <h3 className="font-semibold">Карточка профиля</h3>
     {card.banner && <img alt="Баннер" className="aspect-[3/1] w-full rounded-xl object-cover" src={card.banner}/>}
-    <label className="block">Баннер · до 8 МБ<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={async e=>{
+    <label className="block">Баннер · автоматическое сжатие<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={async e=>{
       const file=e.target.files?.[0];
       if(!file)return;
       e.target.value='';
       setBusy(true);
       try {
-        const banner=await makeBanner(file);
+        const banner=await resizeProfileImage(file,true);
         setCard(c=>c && {...c,banner});
         setStatus('');
-      } catch {setStatus('Выберите изображение до 8 МБ');} finally {setBusy(false);}
+      } catch {setStatus('Не удалось обработать баннер. Выберите JPEG, PNG или WebP');} finally {setBusy(false);}
     }}/></label>
     {card.banner && <button onClick={()=>setCard({...card,banner:null})}>Убрать баннер</button>}
     <label className="grid gap-1">О себе<textarea rows={3} maxLength={300} value={card.bio} onChange={e=>setCard({...card,bio:e.target.value})}/></label>
