@@ -18,7 +18,7 @@ export function ChannelNotifications({id}: {id: string}) {
     <CallIcon name="bell" off={mode === 'off'} />
     {mode === 'mentions' && <span aria-hidden="true" className="absolute right-1 top-1 h-2 w-2 rounded-full bg-violet-400" />}
     <span className="sr-only">Уведомления канала</span>
-    <select value={mode} disabled={busy} className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+    <select value={mode} disabled={busy} className="echo-notifications absolute inset-0 h-full w-full cursor-pointer opacity-0"
       onChange={async event => {
         const next = event.target.value as NotificationMode;
         setBusy(true);

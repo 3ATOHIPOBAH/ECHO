@@ -52,7 +52,7 @@ pub async fn change(
     let (m, f) = tables(&key);
     let mut tx = s.db.begin().await?;
     let (owner, ai): (String, bool) = sqlx::query_as(&format!(
-        "SELECT user_id,ai_reply IS NOT NULL FROM {m} WHERE room_id=? AND id=? AND deleted=0"
+        "SELECT user_id,(ai_reply IS NOT NULL OR poll IS NOT NULL) FROM {m} WHERE room_id=? AND id=? AND deleted=0"
     ))
     .bind(&key)
     .bind(id)
@@ -60,6 +60,14 @@ pub async fn change(
     .await?
     .ok_or(AppError::NotFound)?;
     match a.action.as_str() {
+        "vote" => {
+            let choice:i64=a.value.parse().map_err(|_|AppError::Forbidden)?;
+            let result=sqlx::query(&format!("INSERT INTO poll_votes(scope,message_id,voter,choice)
+                SELECT room_id,id,?1,?2 FROM {m} WHERE room_id=?3 AND id=?4 AND deleted=0 AND ?2>=0 AND ?2<json_array_length(poll)
+                ON CONFLICT(scope,message_id,voter) DO UPDATE SET choice=excluded.choice"))
+                .bind(&u.id).bind(choice).bind(&key).bind(id).execute(&mut *tx).await?;
+            if result.rows_affected()==0 {return Err(AppError::Forbidden)}
+        }
         "react" if ["👍", "❤️", "😂", "🔥", "😮", "😢"].contains(&a.value.as_str()) =>
         {
             let deleted=sqlx::query("DELETE FROM chat_reactions WHERE scope=? AND message_id=? AND user_id=? AND emoji=?").bind(&key).bind(id).bind(&u.id).bind(&a.value).execute(&mut *tx).await?;
@@ -102,8 +110,9 @@ pub async fn change(
             }
         }
         "delete" if owner == u.id => {
+            sqlx::query("DELETE FROM poll_votes WHERE scope=? AND message_id=?").bind(&key).bind(id).execute(&mut *tx).await?;
             sqlx::query(&format!(
-                "UPDATE {m} SET body=' ',deleted=1,ai_reply=NULL,reply_to=NULL WHERE id=?"
+                "UPDATE {m} SET body=' ',poll=NULL,deleted=1,ai_reply=NULL,reply_to=NULL WHERE id=?"
             ))
             .bind(id)
             .execute(&mut *tx)
@@ -152,7 +161,7 @@ pub async fn pulse(
     Ok(Json(names))
 }
 
-fn admin(id: &str) -> bool {
+pub(super) fn admin(id: &str) -> bool {
     std::env::var("ECHO_ADMIN_IDS")
         .unwrap_or_default()
         .split(',')

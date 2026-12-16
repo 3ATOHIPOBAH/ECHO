@@ -81,6 +81,15 @@ pub async fn set_birth_date(
 }
 
 pub(super) fn valid_avatar(avatar: &str) -> bool {
+    if let Some(data)=avatar.strip_prefix("data:image/gif;base64,") {
+        use base64::{Engine,engine::general_purpose::STANDARD};
+        return data.len()<=350_000 && STANDARD.decode(data).is_ok_and(|bytes|{
+            bytes.len()>13 && matches!(&bytes[..6],b"GIF87a"|b"GIF89a")
+            && (1..=512).contains(&u16::from_le_bytes([bytes[6],bytes[7]]))
+            && (1..=512).contains(&u16::from_le_bytes([bytes[8],bytes[9]]))
+            && bytes.last()==Some(&0x3b)
+        });
+    }
     avatar.len() <= 180_000 && avatar.strip_prefix("data:image/png;base64,")
         .is_some_and(|body| body.starts_with("iVBORw0KGgo") && body.bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'=')))
@@ -92,6 +101,7 @@ pub struct Profile {
     presence: Option<String>,
     id: String,
     username: String,
+    frame:String,
     avatar: Option<String>,
     nickname_color: Option<String>,
     tag_text: Option<String>,
@@ -118,7 +128,7 @@ pub struct Me {
 }
 
 pub async fn me(State(state): State<Arc<AppState>>, user: AuthUser) -> Result<Json<Me>, AppError> {
-    let profile = sqlx::query_as::<_, Profile>("SELECT id, username, avatar, nickname_color, tag_text, tag_color, (SELECT label FROM discovery_badges WHERE user_id = users.id) AS discovery_badge,
+    let profile = sqlx::query_as::<_, Profile>("SELECT id, username, avatar, frame, nickname_color, tag_text, tag_color, (SELECT label FROM discovery_badges WHERE user_id = users.id) AS discovery_badge,
         (SELECT label FROM annual_badges WHERE user_id = users.id) AS annual_badge,
         (SELECT color FROM annual_badge_palette WHERE slot = 1) AS annual_badge_color FROM users WHERE id = ?")
         .bind(&user.id).fetch_one(&state.db).await?;
@@ -168,7 +178,7 @@ pub async fn update(
              tag_text = CASE WHEN ?4 IS NULL THEN tag_text ELSE NULLIF(?4, '') END,
              tag_color = CASE WHEN ?4 IS NULL THEN tag_color WHEN ?4 = '' THEN NULL ELSE coalesce(?5, tag_color, '#B9A6FF') END
          WHERE id = ?6
-         RETURNING id, username, avatar, nickname_color, tag_text, tag_color,
+         RETURNING id, username, avatar, frame, nickname_color, tag_text, tag_color,
              (SELECT label FROM discovery_badges WHERE user_id = users.id) AS discovery_badge,
         (SELECT label FROM annual_badges WHERE user_id = users.id) AS annual_badge,
         (SELECT color FROM annual_badge_palette WHERE slot = 1) AS annual_badge_color",
@@ -191,7 +201,7 @@ pub async fn participants(
         return Err(AppError::Forbidden);
     }
     let users = sqlx::query_as::<_, Profile>(
-        "SELECT u.id, u.username, u.avatar, u.nickname_color, u.tag_text, u.tag_color,
+        "SELECT u.id, u.username, u.avatar, u.frame, u.nickname_color, u.tag_text, u.tag_color,
                 CASE WHEN u.heartbeat > unixepoch()-45 AND u.presence!='invisible' THEN u.presence ELSE 'offline' END AS presence,
                 (SELECT label FROM discovery_badges WHERE user_id = u.id) AS discovery_badge,
                 (SELECT label FROM annual_badges WHERE user_id = u.id) AS annual_badge,
@@ -251,4 +261,51 @@ async fn voice_members(room_id: &str) -> Option<Vec<String>> {
         .filter(|member| member.state == "ACTIVE")
         .map(|member| member.identity)
         .collect())
+}
+
+#[derive(Deserialize)]
+pub struct Appearance {
+    bio:String,
+    banner:Option<String>,
+    frame:String,
+}
+
+pub async fn customize(State(state):State<Arc<AppState>>, user:AuthUser, Json(input):Json<Appearance>)
+    ->Result<axum::http::StatusCode,AppError>{
+    use base64::{Engine,engine::general_purpose::STANDARD};
+    if input.bio.chars().count()>300 || !matches!(input.frame.as_str(),"none"|"aurora"|"gold"|"ice") {
+        return Err(AppError::Validation("Проверьте описание и рамку".into()));
+    }
+    if let Some(banner)=input.banner.as_deref() {
+        let valid=banner.len()<450_000 && banner.strip_prefix("data:image/jpeg;base64,")
+            .and_then(|s|STANDARD.decode(s).ok()).is_some_and(|b|b.starts_with(&[255,216,255]));
+        if !valid {return Err(AppError::Validation("Неверный формат баннера".into()))}
+    }
+    sqlx::query("UPDATE users SET bio=?,banner=?,frame=? WHERE id=?")
+        .bind(input.bio.trim()).bind(input.banner).bind(input.frame).bind(user.id).execute(&state.db).await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+pub async fn card(State(state):State<Arc<AppState>>, user:AuthUser, Path(id):Path<String>)
+    ->Result<Json<serde_json::Value>,AppError>{
+    let (name,avatar,bio,banner,frame,early,color):(String,Option<String>,String,Option<String>,String,bool,Option<String>)=
+        sqlx::query_as("SELECT username,avatar,bio,banner,frame,early,nickname_color FROM users WHERE id=? AND is_active=1")
+            .bind(&id).fetch_optional(&state.db).await?.ok_or(AppError::NotFound)?;
+    let mut badges=Vec::new();
+    if super::social::admin(&id){badges.push("Администратор");}
+    if std::env::var("ECHO_DEVELOPER_IDS").unwrap_or_default().split(',').any(|v|v.trim()==id){badges.push("Разработчик");}
+    if early {badges.push("Ранний пользователь");}
+    let (friends,messages,channels):(i64,i64,i64)=sqlx::query_as("SELECT
+        (SELECT count(*) FROM friendships WHERE accepted=1 AND ?1 IN (user_low,user_high)),
+        (SELECT count(*) FROM room_messages WHERE user_id=?1 AND deleted=0),
+        (SELECT count(*) FROM rooms WHERE owner_id=?1 AND is_permanent=1 AND is_active=1)")
+        .bind(&id).fetch_one(&state.db).await?;
+    let mut achievements=Vec::new();
+    if friends>0 {achievements.push("Первый друг");}
+    if messages>0 {achievements.push("Первое сообщение");}
+    if messages>=100 {achievements.push("100 сообщений");}
+    if channels>0 {achievements.push("Создатель канала");}
+    let collection=if user.id==id {super::channel::collection(&state.db,&id).await?} else {Vec::new()};
+    Ok(Json(serde_json::json!({ "name":name,"color":color,"avatar":avatar,"bio":bio,"banner":banner,
+        "frame":frame,"badges":badges,"achievements":achievements,"collection":collection })))
 }

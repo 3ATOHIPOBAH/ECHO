@@ -1,3 +1,4 @@
+import {usePreferences,shortcutMatches} from './hooks/preferences';
 import { SocialDialog, labels, useSocial } from './components/Social';
 import { AutoUpdate } from './components/AutoUpdate';
 import type { Presence } from './services/api';
@@ -263,13 +264,41 @@ export function App() {
     } finally { setSwitchingAccount(false); }
   }
 
-  function forgetSavedAccount(id: string) {
+  const preferenceId=social.data?.id || accountId || apiClient.getActiveAccount() || 'guest';
+  const {values}=usePreferences(preferenceId);
+  useEffect(()=>{
+    const root=document.documentElement;
+    root.style.setProperty('--personal-accent',values.accent);
+    root.style.setProperty('--personal-surface',values.surface);
+    root.toggleAttribute('data-personal',!!values.accent);
+    root.toggleAttribute('data-surface',!!values.surface);
+  },[values.accent,values.surface]);
+  const logoutDialog=useRef<HTMLDialogElement>(null);
+  const [logoutTarget,setLogoutTarget]=useState<{id:string;username:string}|null>(null);
+  useEffect(()=>{
+    function key(event:KeyboardEvent){
+      if(!signedIn || !shortcutMatches(event,values.settings)) return;
+      event.preventDefault();
+      setShowRoom(false);
+      setSettings(true);
+    }
+    window.addEventListener('keydown',key);
+    return ()=>window.removeEventListener('keydown',key);
+  },[signedIn,values.settings]);
+
+  async function forgetSavedAccount(id: string) {
+    setSwitchingAccount(true);
     try {
-      apiClient.forgetAccount(id);
+      const active=apiClient.getActiveAccount()===id;
+      await apiClient.logoutSaved(id);
+      if(active){
+        apiClient.clearToken();
+        resetAccountView();
+      }
       refreshSavedAccounts();
     } catch {
-      setNotice('Не удалось удалить сохранённый аккаунт с устройства.');
-    }
+      setNotice('Не удалось завершить сеанс. Проверьте подключение и повторите попытку.');
+    } finally {setSwitchingAccount(false);}
   }
 
   async function joinCall() {
@@ -433,6 +462,17 @@ export function App() {
 
   return (
     <div className={light ? 'echo-light' : undefined}>
+      <dialog ref={logoutDialog} className="echo-glass-settings m-auto w-[min(92vw,24rem)] rounded-3xl bg-slate-900 p-6 text-white backdrop:bg-black/60" aria-label="Выход из аккаунта">
+        <p className="break-words">Выйти из аккаунта «{logoutTarget?.username}» на этом устройстве?</p>
+        {connection?.livekit && logoutTarget?.id===apiClient.getActiveAccount() && <p>Вы также покинете звонок.</p>}
+        <div className="mt-5 flex justify-end gap-3">
+          <button className="rounded-xl px-4 py-2" onClick={()=>logoutDialog.current?.close()}>Отмена</button>
+          <button className="rounded-xl bg-red-700 px-4 py-2 text-white" onClick={()=>{
+            logoutDialog.current?.close();
+            if(logoutTarget) void forgetSavedAccount(logoutTarget.id);
+          }}>Выйти</button>
+        </div>
+      </dialog>
       <AutoUpdate paused={!!connection || joiningCall || !!peer || welcomeBusy || settings || !signedIn}/>
       {social.data && peer && <SocialDialog peer={peer} social={social.data}
         close={()=>{setPeer(null); void social.refresh();}}
@@ -493,9 +533,9 @@ export function App() {
                       </span>
                       <span className="max-w-32 truncate">{account.username}</span>
                     </button>
-                    <button type="button" aria-label={`Забыть аккаунт ${account.username}`}
+                    <button type="button" title="Выйти из аккаунта" aria-label={`Выйти из аккаунта ${account.username}`}
                       className="px-2 text-[#C3B9FF] hover:text-white" disabled={switchingAccount || welcomeBusy}
-                      onClick={() => forgetSavedAccount(account.id)}>×</button>
+                      onClick={() => {setLogoutTarget(account);logoutDialog.current?.showModal();}}>×</button>
                   </li>;
                 })}
               </ul>
@@ -506,7 +546,7 @@ export function App() {
             <div className="flex-1">
             {notice && <p role="status" className="px-4 pt-3 text-sm text-[#C8BFED]">{notice}</p>}
             {settings ? <div className="echo-settings-scene flex min-h-full flex-col items-center gap-4 p-4 sm:p-8">
-              <AccountSettings onProfileSaved={refreshSavedAccounts} /><SettingsScreen light={light} onThemeChange={setLight} />
+              <AccountSettings onProfileSaved={refreshSavedAccounts} /><SettingsScreen id={preferenceId} light={light} onThemeChange={setLight} />
               <button type="button" className="m-4 rounded-lg bg-[#283247] px-3 py-2" onClick={() => setTestDevices(true)}>Проверка устройств</button>
             </div> : <WelcomeScreen key={accountRevision} onDirect={social.data ? (id,name)=>setPeer([id,name]) : undefined} directUnread={social.data?.unread} unread={unread} onSessionChange={onSessionChange}
               switchingAccount={switchingAccount} onBusyChange={setWelcomeBusy}
@@ -524,7 +564,7 @@ export function App() {
             </footer>}
           </div>
         </div>
-        {testDevices && <DeviceTest onClose={() => setTestDevices(false)} />}
+        {testDevices && <DeviceTest microphoneId={values.audioinput==='default'?undefined:values.audioinput} onClose={() => setTestDevices(false)} />}
       </div>
     </div>
   );

@@ -1,3 +1,5 @@
+import {SoundDesk} from './SoundDesk';
+import {ProfileButton} from '../Community';
 import {SafetyActions} from '../Safety';
 import { useCallAudio } from '../../hooks/useCallAudio';
 import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
@@ -5,6 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { microphoneDefaults, LiveKitService, LiveKitConfig, LiveKitEvents } from '../../services/livekit';
 import { apiClient, serverAddress, type PublicProfile, type RoomConnection } from '../../services/api';
 import { Room, Track, TrackEvent, VideoQuality } from 'livekit-client';
+import {usePreferences,shortcutMatches} from '../../hooks/preferences';
 import { pttKeys, usePushToTalk } from '../../hooks/usePushToTalk';
 import { CallDiagnostics } from './CallDiagnostics';
 import { DeviceTest } from '../settings/DeviceTest';
@@ -68,7 +71,7 @@ export function RoomScreen({
   }, [roomId, onProfiles]);
 
   function avatar(profile: PublicProfile | undefined, label: string, speaking: boolean) {
-    return <span aria-label={speaking ? label + ' говорит' : label}
+    return <span data-frame={profile?.frame} aria-label={speaking ? label + ' говорит' : label}
       className={'flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#6C5CE7]/20 font-bold ' +
         (speaking ? 'ring-2 ring-green-400 ring-offset-2 ring-offset-[#2E333B]' : 'ring-1 ring-[#454953]')}>
       {profile?.avatar ? <img src={profile.avatar} alt="" className="h-full w-full rounded-full object-cover" /> :
@@ -85,7 +88,8 @@ export function RoomScreen({
   const [noisePending, setNoisePending] = useState(false);
   const [micHint, setMicHint] = useState(false);
   const [ptt, setPtt] = useState(() => localStorage.getItem('echo-ptt-enabled') === 'true');
-  const [pttKey, setPttKey] = useState(() => localStorage.getItem('echo-ptt-key') ?? 'AltRight');
+  const {values,save}=usePreferences(accountId);
+  const pttKey=values.ptt;
   const micQueue = useRef(Promise.resolve());
   const pttRef = useRef(ptt);
   pttRef.current = ptt;
@@ -261,6 +265,8 @@ export function RoomScreen({
     }
 
     const config: LiveKitConfig = {
+      microphoneId: values.audioinput==='default' ? undefined : values.audioinput,
+      outputId: values.audiooutput==='default' || !('setSinkId' in HTMLMediaElement.prototype) ? undefined : values.audiooutput,
       url: roomUrl,
       token,
       roomName: roomId,
@@ -414,6 +420,39 @@ export function RoomScreen({
     try { await update; } finally { setNoisePending(false); }
   }
 
+  useEffect(()=>{
+    function key(event:KeyboardEvent){
+      if(connectionStatus!=='connected' || ptt || !shortcutMatches(event,values.mic)) return;
+      event.preventDefault();
+      void mediaAction(()=>toggleDevice('microphone'));
+    }
+    window.addEventListener('keydown',key);
+    return ()=>window.removeEventListener('keydown',key);
+  });
+
+  useEffect(()=>{
+    if(connectionStatus!=='connected') return;
+    const service=serviceRef.current;
+    const room=service?.getRoom();
+    if(!room) return;
+    let active=true;
+    async function applySound(){
+      for(const kind of ['audioinput','audiooutput'] as const){
+        if(!active || !room) return;
+        if(kind==='audiooutput' && !('setSinkId' in HTMLMediaElement.prototype)) continue;
+        const deviceId=values[kind];
+        if(deviceId===room.getActiveDevice(kind)) continue;
+        try {
+          if(!await room.switchActiveDevice(kind,deviceId)) throw new Error();
+        } catch {
+          if(active) setMediaError('Не удалось выбрать устройство. Проверьте настройки звука.');
+        }
+      }
+    }
+    void applySound();
+    return ()=>{active=false;};
+  },[connectionStatus,values.audioinput,values.audiooutput,token]);
+
   async function toggleDevice(source: 'microphone' | 'camera') {
     const local = getRoom().localParticipant;
     if (source === 'microphone') {
@@ -530,9 +569,10 @@ export function RoomScreen({
     {deviceOptions.map(([kind, label]) => (
       <label key={kind} className="grid gap-1 text-sm">{label}
         <select className="w-full rounded-md bg-[#283247] px-2 py-2"
-          value={selectedDevices[kind] ?? 'default'} disabled={connectionStatus !== 'connected'}
+          value={kind==='videoinput' ? selectedDevices[kind] ?? 'default' : values[kind]} disabled={connectionStatus !== 'connected'}
           onChange={event => {
             const deviceId = event.target.value;
+            if(kind!=='videoinput'){save(kind,deviceId);return;}
             void mediaAction(async () => {
               await getRoom().switchActiveDevice(kind, deviceId);
               setSelectedDevices(current => ({ ...current, [kind]: deviceId }));
@@ -590,10 +630,10 @@ export function RoomScreen({
               const muted = isSelf && call && connectionStatus === 'connected' ? !mic : remote?.isMuted;
               const micStatus = speaking ? 'Говорит' : muted ? 'Микрофон выключен' : 'Микрофон включён';
               const profileAvatar = avatar(profile, profile.username, speaking);
-              return <li key={profile.id} className="flex items-start gap-3 rounded-lg bg-[#2E333B] p-3">
+              return <li key={profile.id} className="flex items-center gap-3 rounded-lg bg-[#2E333B] p-3">
                 <div className="relative shrink-0">
                   {isSelf ? <button type="button" aria-label="Открыть свой профиль" title="Открыть свой профиль"
-                    className="block rounded-full" onClick={onOpenProfile}>{profileAvatar}</button> : profileAvatar}
+                    className="block rounded-full" onClick={onOpenProfile}>{profileAvatar}</button> : <ProfileButton id={profile.id} name={profile.username}>{profileAvatar}</ProfileButton>}
                   {(muted !== undefined || speaking) && <span role="img" aria-label={micStatus} title={micStatus}
                     className={'pointer-events-none absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full border border-[#151b26] bg-[#192334] p-0.5 ' +
                       (muted && !speaking ? 'text-rose-300' : 'text-green-300')}>
@@ -608,26 +648,34 @@ export function RoomScreen({
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium" style={{color: profile.nickname_color ?? undefined}}>
-                    <DiscoveryBadge text={profile.discovery_badge} /> <ProfileTag text={profile.annual_badge} color={profile.annual_badge_color} />{" "}{profile.username}{self?.id === profile.id ? ' · Вы' : ''}
+                    {profile.username}{isSelf ? ' · Вы' : ''}
                   </p>
-                  {self && self.id!==profile.id && <SafetyActions id={profile.id} name={profile.username}/>}
-                  <ProfileTag text={profile.tag_text} color={profile.tag_color} />
-                  {remote && <>
-                    <input aria-label={`Громкость: ${profile.username}`} type="range" min="0" max="100"
-                      className="w-full accent-[#9A83F2]" value={levels[profile.id]?.volume ?? 100}
-                      onChange={event => updatePlayback(profile.id, {volume: Number(event.target.value)})} />
-                    <label className="block text-xs">
-                      <input type="checkbox" checked={levels[profile.id]?.video ?? true}
-                        onChange={event => updatePlayback(profile.id, {video: event.target.checked})} /> Видео
-                    </label>
-                  </>}
+                  <div className="flex flex-wrap gap-1">
+                    <DiscoveryBadge text={profile.discovery_badge} />
+                    <ProfileTag text={profile.annual_badge} color={profile.annual_badge_color} />
+                    <ProfileTag text={profile.tag_text} color={profile.tag_color} />
+                  </div>
                 </div>
-                {remote && <button type="button" className="echo-call-control shrink-0" aria-label={`Звук участника ${profile.username}`}
-                  aria-pressed={levels[profile.id]?.muted ?? false}
-                  onClick={() => updatePlayback(profile.id, {muted: !levels[profile.id]?.muted})}
-                  title={levels[profile.id]?.muted ? 'Включить звук у себя' : 'Выключить звук у себя'}>
-                  <CallIcon name="headphones" off={levels[profile.id]?.muted} />
-                </button>}
+                {!isSelf && profile.id !== accountId && <SafetyActions id={profile.id} name={profile.username} compact>
+                  {remote && <section className="space-y-3 border-b border-current/15 pb-4">
+                    <label className="block">
+                      <span className="flex items-center justify-between gap-2">
+                        Громкость
+                        <span className="rounded-lg bg-violet-400/15 px-2 py-1 font-medium tabular-nums">
+                          {levels[profile.id]?.volume ?? 100}%
+                        </span>
+                      </span>
+                      <input aria-label={`Громкость: ${profile.username}`} type="range" min="0" max="100"
+                        className="mt-2 h-6 w-full cursor-pointer accent-[#9A83F2]"
+                        value={levels[profile.id]?.volume ?? 100}
+                        onChange={event => updatePlayback(profile.id, {volume: Number(event.target.value)})} />
+                    </label>
+                    <Toggle label="Слышать участника" checked={!levels[profile.id]?.muted}
+                      onChange={event => updatePlayback(profile.id, {muted: !event.target.checked})} />
+                    <Toggle label="Показывать видео" checked={levels[profile.id]?.video ?? true}
+                      onChange={event => updatePlayback(profile.id, {video: event.target.checked})} />
+                  </section>}
+                </SafetyActions>}
               </li>;
             })}
           </ul>
@@ -669,7 +717,7 @@ export function RoomScreen({
                 const profile = participant.local ? (self && profiles[self.id]) ?? self : profiles[participant.id];
                 const name = profile?.username ?? participant.name;
                 const speaking = speakers.includes(participant.id);
-                const avatarContent = profile?.avatar ? <img src={profile.avatar} alt="" /> : Array.from(name)[0]?.toUpperCase();
+                const avatarContent = profile?.avatar ? <img data-frame={profile.frame} src={profile.avatar} alt="" /> : Array.from(name)[0]?.toUpperCase();
                 return <li key={participant.id} className="echo-call-tile" data-speaking={speaking}
                   data-camera={participant.local && camera}
                   aria-label={speaking ? `${name} говорит` : name}>
@@ -677,7 +725,7 @@ export function RoomScreen({
                     className="echo-call-tile-video" aria-label="Ваша камера" /> :
                     participant.local ? <button type="button" className="echo-call-avatar"
                       aria-label="Открыть свой профиль" title="Открыть свой профиль" onClick={onOpenProfile}>{avatarContent}</button> :
-                      <span className="echo-call-avatar" aria-hidden="true">{avatarContent}</span>}
+                      <ProfileButton id={participant.id} name={name} className="echo-call-avatar">{avatarContent}</ProfileButton>}
                   {tileMessages[participant.id] && <span className="echo-call-tile-message" aria-hidden="true">{tileMessages[participant.id]}</span>}
                   <span className="echo-call-tile-name truncate">{name}{participant.local && ' · Вы'}</span>
                 </li>;
@@ -719,6 +767,8 @@ export function RoomScreen({
               disabled={connectionStatus !== 'connected' || sharePending} onClick={() => void mediaAction(toggleShare)}>
               <CallIcon name="screen" />
             </button>}
+            {connectionStatus==='connected' && serviceRef.current?.getRoom() && accountId &&
+              <SoundDesk key={accountId+callAttempt} room={getRoom()} id={accountId}/>}
             <button type="button" className="echo-call-control" aria-label="Настройки звонка" title="Настройки звонка"
               onClick={() => {setSettingsOpen(true); settingsDialog.current?.showModal();}}><CallIcon name="settings" /></button>
             <button type="button" className="echo-call-control echo-call-end" aria-label="Выйти из звонка" title="Выйти из звонка"
@@ -762,9 +812,8 @@ export function RoomScreen({
             localStorage.setItem('echo-ptt-enabled', String(event.target.checked));
           }} />
           {ptt && <label className="block text-sm">Клавиша <select className="rounded bg-[#283247] p-1" value={pttKey} onChange={event => {
-            setPttKey(event.target.value);
-            localStorage.setItem('echo-ptt-key', event.target.value);
-          }}>{pttKeys.map(key => <option key={key.code} value={key.code}>{key.label}</option>)}</select></label>}
+            save('ptt',event.target.value);
+          }}>{pttKeys.map(key => <option disabled={key.code===values.mic || key.code===values.settings} key={key.code} value={key.code}>{key.label}</option>)}</select></label>}
           {pttError && <p role="alert" className="text-sm text-red-300">{pttError}</p>}
           <Toggle label="Режим слабой сети" checked={lowBandwidth}
             onChange={event => changeBandwidth(event.target.checked)} />
@@ -772,7 +821,7 @@ export function RoomScreen({
           {mediaError && <p role="alert" className="text-sm text-red-300">{mediaError}</p>}
         </div>}
       </dialog>
-      {testDevices && call && <DeviceTest cameraId={selectedDevices.videoinput} microphoneId={selectedDevices.audioinput}
+      {testDevices && call && <DeviceTest cameraId={selectedDevices.videoinput} microphoneId={values.audioinput==='default'?undefined:values.audioinput}
         onClose={() => {
           setTestDevices(false);
           setSettingsOpen(true);

@@ -189,3 +189,31 @@ body {
   display: block; margin: .4rem auto .7rem; padding: .65rem 1rem;
   border-radius: 1rem; background: #6047bc; color: white; font-size: .9rem;
 }
+
+.echo-notifications, .echo-notifications option {
+  color-scheme: dark;
+  color: #f3f1ff;
+  background-color: #20263a;
+}
+.echo-light .echo-notifications, .echo-light .echo-notifications option {
+  color-scheme: light;
+  color: #27213c;
+  background-color: #f5f3ff;
+}
+
+[data-frame="aurora"] { outline: 2px solid #aa84ff; box-shadow:0 0 14px #926affaa; }
+[data-frame="gold"] { outline: 3px double #ffc967; }
+[data-frame="ice"] { outline: 2px solid #73e5ff; box-shadow:0 0 12px #61eaff80; }
+html[data-personal] :is(button[type=submit],button[aria-pressed=true]:not(.echo-call-end),.echo-call-control[aria-pressed=true]) {
+  background:color-mix(in srgb,var(--personal-accent) 65%,#14162a) !important;
+  color:white !important;
+}
+html[data-personal] :is(input,textarea,select,button):focus-visible {outline:2px solid var(--personal-accent)}
+html[data-surface] :is(.echo-glass-settings,.echo-home-card,.echo-room-chat,.echo-friends-menu,.echo-channel-list) {
+  background:color-mix(in srgb,var(--personal-surface) 52%,#111827) !important;
+  color:white !important;
+}
+html[data-surface] .echo-light :is(.echo-glass-settings,.echo-home-card,.echo-room-chat,.echo-friends-menu,.echo-channel-list) {
+  background:color-mix(in srgb,var(--personal-surface) 22%,white) !important;
+  color:#191633 !important;
+}

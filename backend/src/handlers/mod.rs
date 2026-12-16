@@ -27,6 +27,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/v1/auth/refresh", axum::routing::post(crate::handlers::auth::refresh));
 
     let protected = Router::new()
+        .route("/api/v1/cards/:id", axum::routing::get(profile::card))
+        .route("/api/v1/card", axum::routing::post(profile::customize))
         .route("/api/v1/blocks", axum::routing::get(safety::blocks))
         .route("/api/v1/blocks/:id", axum::routing::post(safety::block).delete(safety::unblock))
         .route("/api/v1/reports", axum::routing::post(safety::report))

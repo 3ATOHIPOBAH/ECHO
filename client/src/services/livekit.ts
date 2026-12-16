@@ -12,6 +12,8 @@ export interface LiveKitConfig {
   token: string;
   roomName: string;
   userName: string;
+  microphoneId?: string;
+  outputId?: string;
 }
 
 export interface LiveKitEvents {
@@ -38,7 +40,8 @@ export class LiveKitService {
     this.events = events;
 
     this.room = new Room({
-      audioCaptureDefaults: microphoneDefaults(),
+      audioCaptureDefaults: {...microphoneDefaults(), deviceId: config.microphoneId},
+      audioOutput: config.outputId ? {deviceId: config.outputId} : undefined,
       adaptiveStream: true,
       dynacast: true,
     });

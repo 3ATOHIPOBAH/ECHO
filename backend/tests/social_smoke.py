@@ -65,7 +65,25 @@ with tempfile.TemporaryDirectory() as tmp:
         room=api(a,'rooms',dict(name='test',is_public=False,is_permanent=True,max_participants=20))['room']
         for who in [a,b]: api(who,'rooms/by-code/'+room['code']+'/join?chat_only=true',{})
         group='rooms/'+room['id']
+        gif='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
+        api(b,'profile',dict(username='buddy123',avatar=gif,nickname_color='',tag_text='',tag_color='#ffffff'))
+        assert api(b,'profile')['user']['avatar']==gif
+        api(b,'card',dict(bio='hello',frame='ice',banner=None))
+        assert api(a,'cards/'+bi)['bio']=='hello'
+        assert 'Администратор' in api(b,'cards/'+ai)['badges']
+        assert 'Администратор' not in api(a,'cards/'+bi)['badges']
+        api(b,'card',dict(bio='x',frame='admin',banner=None),400)
         for x,y in [(at,bt),(group,group)]:
+            api(a,x+'/messages',dict(body='vote',poll=['a','A']),400)
+            api(a,x+'/messages',dict(body='vote',poll=['a','b']))
+            poll=api(b,y+'/messages')[-1]
+            change=y+'/messages/'+str(poll['id'])+'/change'
+            api(b,change,dict(action='vote',value='2'),403)
+            for option in (0,1):
+                api(b,change,dict(action='vote',value=str(option)))
+                assert json.loads(api(a,x+'/messages')[-1]['votes'])==[option]
+            api(a,x+'/messages/'+str(poll['id'])+'/change',dict(action='delete'))
+
             api(a,x+'/pulse',{'typing':True})
             assert api(b,y+'/pulse',{'typing':False})==['owner123']
             api(a,x+'/messages',dict(body='hello',attachment=dict(name='a.txt',base64='YWJj')))

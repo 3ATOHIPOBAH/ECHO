@@ -1,4 +1,9 @@
+export type Card = {
+  name:string; avatar:string|null; color:string|null; frame:string; banner:string|null; bio:string;
+  badges:string[]; achievements:string[]; collection:string[];
+};
 export interface PublicProfile {
+  frame?:string;
   presence?: Presence | 'offline' | null;
   id: string;
   username: string;
@@ -37,6 +42,9 @@ export type AdminData = {
   reports:[number,string,string,string,string|null,string,string][];
   events:[string,string,string,string,string|null][];users:[string,string,boolean][]; rooms:[string,string,boolean,boolean,boolean][]};
 export interface RoomMessage {
+  poll?:string|null;
+  votes:string;
+  choice:number|null;
   edited?: boolean;
   deleted?: boolean;
   reactions?: string;
@@ -192,6 +200,25 @@ class ApiClient {
 
   savedAccounts(): SavedAccount[] {
     return readSavedSessions(serverAddress()).map(({id, username, avatar}) => ({id, username, avatar}));
+  }
+
+  async logoutSaved(id:string) {
+    const origin=serverAddress();
+    const session=readSavedSessions(origin).find(item=>item.id===id);
+    if (!session) return;
+    let token:string;
+    try {
+      const result=await this.request('/api/v1/auth/refresh',{
+        method:'POST',body:JSON.stringify({refresh_token:session.refreshToken}),signal:AbortSignal.timeout(signInTimeoutMs)
+      },null,origin);
+      token=(await result.json()).access_token;
+    } catch(error) {
+      if(!(error instanceof ApiError && [400,401,403].includes(error.status))) throw error;
+      this.forgetAccount(id);
+      return;
+    }
+    await this.request('/api/v1/auth/logout',{method:'POST',signal:AbortSignal.timeout(signInTimeoutMs)},token,origin);
+    this.forgetAccount(id);
   }
 
   forgetAccount(id: string) {
@@ -452,6 +479,17 @@ class ApiClient {
       {method:'POST',body:JSON.stringify({action,value})});
   }
 
+  async card(id:string):Promise<Card>{
+    return (await this.request('/api/v1/cards/'+encodeURIComponent(id))).json();
+  }
+  async customize({bio,banner,frame}:Card){
+    await this.request('/api/v1/card',{method:'POST',body:JSON.stringify({bio,banner,frame})});
+  }
+  async poll(id:string,body:string,poll:string[]){
+    await this.request('/api/v1/rooms/'+encodeURIComponent(id)+'/messages',{
+      method:'POST',body:JSON.stringify({body,poll})
+    });
+  }
   async roomMessages(id: string, before?: number): Promise<RoomMessage[]> {
     const query = before === undefined ? '' : `?before=${before}`;
     return (await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/messages${query}`)).json();

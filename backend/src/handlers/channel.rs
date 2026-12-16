@@ -15,6 +15,9 @@ pub struct Message {
     deleted: bool,
     edited: bool,
     reactions: String,
+    poll: Option<String>,
+    votes: String,
+    choice: Option<i64>,
     id: i64,
     user_id: String,
     username: String,
@@ -46,6 +49,7 @@ pub struct AttachmentInput {
 pub struct MessageInput {
     body: String,
     attachment: Option<AttachmentInput>,
+    poll: Option<Vec<String>>,
     reply_to: Option<i64>,
 }
 
@@ -63,7 +67,9 @@ pub async fn history(
 ) -> Result<Json<Vec<Message>>, AppError> {
     let room = super::social::scope(&state.db, &room, &user.id).await?;
     let (messages_table,files_table) = super::social::tables(&room);
-    let query_sql = "SELECT m.deleted,m.edited,
+    let query_sql = "SELECT m.deleted,m.edited,m.poll,
+                (SELECT json_group_array(choice) FROM poll_votes WHERE scope=m.room_id AND message_id=m.id) AS votes,
+                (SELECT choice FROM poll_votes WHERE scope=m.room_id AND message_id=m.id AND voter=?3) AS choice,
                 (SELECT json_group_array(json_array(emoji,user_id)) FROM chat_reactions c
                  WHERE c.scope=m.room_id AND c.message_id=m.id) AS reactions,
                 m.id, m.user_id, u.username, u.nickname_color, u.tag_text, u.tag_color,
@@ -97,6 +103,16 @@ pub async fn send(
         return Err(AppError::Validation("Введите сообщение до 2000 символов или выберите файл".into()));
     }
     let key = super::social::scope(&state.db, &room, &user.id).await?;
+    let poll = if let Some(options) = input.poll {
+        let options:Vec<_> = options.iter().map(|s|s.trim()).collect();
+        let unique:std::collections::HashSet<_> = options.iter().map(|s|s.to_lowercase()).collect();
+        if !(2..=8).contains(&options.len()) || unique.len()!=options.len()
+            || options.iter().any(|s|s.is_empty() || s.chars().count()>80)
+            || body.is_empty() || body.chars().count()>200 || ai_prompt(body).is_some() || input.attachment.is_some() {
+            return Err(AppError::Validation("Нужны вопрос и от 2 до 8 разных вариантов".into()));
+        }
+        Some(serde_json::to_string(&options)?)
+    } else {None};
     let attachment = input.attachment.map(|file| {
         let name = file.name.trim();
         if name.is_empty() || name.chars().count() > 140 || matches!(name, "." | "..")
@@ -119,6 +135,9 @@ pub async fn send(
             AND EXISTS (SELECT 1 FROM friendships WHERE user_low=min(?2,?3) AND user_high=max(?2,?3) AND accepted=1) RETURNING id")
             .bind(&key).bind(&user.id).bind(peer).bind(body).bind(chrono::Utc::now().to_rfc3339()).bind(input.reply_to)
             .fetch_optional(&mut *tx).await?.ok_or(AppError::Forbidden)?;
+        if let Some(options)=poll {
+            sqlx::query("UPDATE direct_messages SET poll=? WHERE id=?").bind(options).bind(mid).execute(&mut *tx).await?;
+        }
         if let Some((name,data))=attachment {
             sqlx::query("INSERT INTO direct_attachments VALUES (?,?,?)").bind(mid).bind(name).bind(data).execute(&mut *tx).await?;
         }
@@ -171,6 +190,9 @@ pub async fn send(
         .bind(chrono::Utc::now().to_rfc3339()).bind(ai_reply).bind(input.reply_to)
         .bind(&room).bind(&user.id).fetch_optional(&mut *transaction).await?;
     let id = message.ok_or(AppError::Forbidden)?;
+    if let Some(options)=poll {
+        sqlx::query("UPDATE room_messages SET poll=? WHERE id=?").bind(options).bind(id).execute(&mut *transaction).await?;
+    }
     if let Some(label) = annual_badge {
         sqlx::query("INSERT INTO annual_badges (user_id,label) VALUES (?,?) ON CONFLICT(user_id) DO NOTHING")
             .bind(&user.id).bind(label).execute(&mut *transaction).await?;
@@ -230,6 +252,9 @@ fn command_key(text: &str) -> String {
 }
 
 pub(super) async fn discovery_count(db: &SqlitePool, user_id: &str) -> Result<usize, AppError> {
+    Ok(collection(db,user_id).await?.len())
+}
+pub(super) async fn collection(db:&SqlitePool,user_id:&str)->Result<Vec<String>, AppError>{
     let replies = sqlx::query_as::<_, (String, String)>(
         "SELECT body, ai_reply FROM room_messages WHERE user_id = ? AND ai_reply IS NOT NULL",
     ).bind(user_id).fetch_all(db).await?;
@@ -243,7 +268,10 @@ pub(super) async fn discovery_count(db: &SqlitePool, user_id: &str) -> Result<us
             found.insert(command_key(prompt));
         }
     }
-    Ok(found.len())
+    use sha2::{Digest,Sha256};
+    let mut ids:Vec<_>=found.into_iter().map(|key|format!("{:x}",Sha256::digest(key.as_bytes()))[..8].to_owned()).collect();
+    ids.sort();
+    Ok(ids)
 }
 
 fn annual_badge_for(prompt: Option<&str>) -> Option<String> {

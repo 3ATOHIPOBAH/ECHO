@@ -1,3 +1,4 @@
+import {Poll,PollCreator,ProfileButton} from '../Community';
 import {SafetyActions} from '../Safety';
 import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -145,7 +146,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
     return () => {active = false; clearInterval(timer);};
   }, [visible, id, direct]);
 
-  async function change(message: RoomMessage, action: 'react'|'edit'|'delete', value = '') {
+  async function change(message: RoomMessage, action: 'react'|'edit'|'delete'|'vote', value = '') {
     if (sending || (action === 'delete' && !window.confirm('Удалить сообщение для всех?'))) return;
     setSending(true);
     setActionError('');
@@ -329,8 +330,9 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
       attach(event.dataTransfer.files[0]);
     }} className="echo-room-chat relative flex h-full min-h-0 min-w-0 flex-col border-l border-[#2B3344] bg-[#151B26]" aria-label="Чат">
     {dragging && <div className="pointer-events-none absolute inset-2 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-violet-300 bg-[#23194bed] text-white">Отпустите файл · до 5 МБ</div>}
-    <header className="border-b border-[#2B3344] px-4 py-3">
+    <header className="flex items-center justify-between border-b border-[#2B3344] px-4 py-3">
       <h2 className="text-sm font-semibold">{direct ? 'Личные сообщения' : channel ? 'Чат канала' : 'Чат комнаты'}</h2>
+      <PollCreator id={id}/>
     </header>
     <div ref={viewport} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" onScroll={event => {
       const pane = event.currentTarget;
@@ -359,7 +361,9 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
                 className="grid h-5 w-5 shrink-0 place-items-center overflow-hidden self-center rounded-full bg-[#4a3c82] text-[10px]"
                 onClick={onOpenProfile}>
                 {profile?.avatar ? <img src={profile.avatar} alt="" className="h-full w-full object-cover" /> : Array.from(username)[0]?.toUpperCase()}
-              </button> : profile?.avatar && <img src={profile.avatar} alt="" className="h-5 w-5 shrink-0 self-center rounded-full object-cover" />}
+              </button> : message.user_id && <ProfileButton id={message.user_id} name={username} className="grid h-6 w-6 shrink-0 place-items-center self-center rounded-full bg-indigo-500/30">
+                {profile?.avatar?<img data-frame={profile.frame} src={profile.avatar} alt="" className="h-6 w-6 rounded-full object-cover"/>:username[0]}
+              </ProfileButton>}
               <DiscoveryBadge text={message.discovery_badge} /> <ProfileTag text={message.annual_badge} color={message.annual_badge_color} />
               {channel && accountId && !mine ? <button type="button" disabled={sending || askingAi}
                 title="Упомянуть в сообщении" aria-label={`Упомянуть ${username}`}
@@ -399,6 +403,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
               {linkify(message.body, setLink)}
               {message.edited && <small className="ml-1 opacity-60">изменено</small>}
             </p>}
+            {message.poll && <Poll message={message} vote={i=>void change(message,"vote",String(i))}/>}
             {message.attachment_name && photo &&
               <ChatPhoto roomId={id} messageId={message.id} name={message.attachment_name} type={photo} />}
             {message.attachment_name && <button type="button" disabled={downloadId !== null}
@@ -419,7 +424,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
               })}
               {!mine && menu===message.id && message.user_id && <SafetyActions id={message.user_id} name={username} room={id} message={message.id}/>}
               {mine && menu === message.id && <>
-                {!message.ai_reply && <button type="button" className="p-1 text-xs" onClick={() => {
+                {!message.ai_reply && !message.poll && <button type="button" className="p-1 text-xs" onClick={() => {
                   setEdited(message.body);setEditing(message.id);setMenu(null);
                 }}>Изменить</button>}
                 <button type="button" className="p-1 text-xs text-red-300" disabled={sending}

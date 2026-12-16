@@ -1,3 +1,4 @@
+import type {ReactNode} from 'react';
 import {useEffect,useRef,useState} from 'react';
 import {apiClient} from '../services/api';
 
@@ -51,14 +52,14 @@ export function Security({id}:{id:string}) {
   </section>;
 }
 
-export function SafetyActions({id,name,room,message}:{id:string;name:string;room?:string;message?:number}){
+export function SafetyActions({id,name,room,message,compact,children}:{children?:ReactNode;compact?:boolean;id:string;name:string;room?:string;message?:number}){
   const dialog=useRef<HTMLDialogElement>(null);
-  const [mode,setMode]=useState<'block'|'report'|'done'>('report');
+  const [mode,setMode]=useState<'menu'|'block'|'report'|'done'>('report');
   const [reason,setReason]=useState('');
   const [status,setStatus]=useState('');
   const [busy,setBusy]=useState(false);
-  function open(next:'block'|'report'){
-    setMode(next);setStatus('');setReason('');dialog.current?.showModal();
+  function open(next:'menu'|'block'|'report'){
+    setMode(next);setStatus('');setReason('');if(!dialog.current?.open) dialog.current?.showModal();
   }
   async function submit(){
     setBusy(true);
@@ -69,17 +70,22 @@ export function SafetyActions({id,name,room,message}:{id:string;name:string;room
       setMode('done');
     }catch(e){setStatus(errorText(e));}finally{setBusy(false);}
   }
-  return <span className="inline-flex flex-wrap gap-2 text-xs">
+  const actions=<>
     <button type="button" className="py-1 opacity-80" onClick={()=>open('report')}>{message?'Пожаловаться на сообщение':'Пожаловаться'}</button>
     <button type="button" className="py-1 text-rose-400" onClick={()=>open('block')}>В чёрный список</button>
-    <dialog ref={dialog} className="echo-glass-settings m-auto w-[min(94vw,25rem)] space-y-4 rounded-3xl bg-slate-900 p-5 text-left text-sm text-white backdrop:bg-black/60">
+  </>;
+  return <span className="inline-flex flex-wrap gap-2 text-xs">
+    {compact ? <button type="button" aria-label={'Действия · '+name} title="Действия" className="rounded-xl px-2 py-1 text-lg hover:bg-violet-500/20" onClick={()=>open('menu')}>⋯</button> : actions}
+    <dialog ref={dialog} aria-label={name} className="echo-glass-settings m-auto max-h-[90dvh] overflow-y-auto w-[min(94vw,25rem)] space-y-4 rounded-3xl bg-slate-900 p-5 text-left text-sm text-white backdrop:bg-black/60">
       <strong className="block break-words">{name}</strong>
+      {mode==='menu' && children}
+      {mode==='menu' && <div className="grid gap-2 text-sm">{actions}</div>}
       {mode==='block' && <p>Удалить из друзей, запретить личные сообщения, заявки и приглашения и скрыть сообщения пользователя в каналах? Общий звонок останется доступен.</p>}
       {mode==='report' && <><p>{message?'Администрация получит текст сообщения и название вложения, если оно есть. ':'Жалоба на пользователя. '}Ваш ник будет виден администрации.</p>
         <textarea className="w-full rounded-xl bg-slate-700 p-3" rows={4} maxLength={500} placeholder="Причина жалобы" value={reason} onChange={e=>setReason(e.target.value)}/></>}
       <p role="status">{status}</p>
       <div className="flex flex-wrap justify-end gap-3"><button type="button" onClick={()=>dialog.current?.close()}>Закрыть</button>
-      {mode!=='done' && <button type="button" disabled={busy||(mode==='report'&&reason.trim().length<3)} className={button} onClick={()=>void submit()}>{mode==='report'?'Отправить жалобу':'Заблокировать'}</button>}</div>
+      {mode!=='menu' && mode!=='done' && <button type="button" disabled={busy||(mode==='report'&&reason.trim().length<3)} className={button} onClick={()=>void submit()}>{mode==='report'?'Отправить жалобу':'Заблокировать'}</button>}</div>
     </dialog>
   </span>;
 }
