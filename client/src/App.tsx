@@ -1,3 +1,4 @@
+import {EmojiFilters} from './components/EmojiStyle';
 import {usePreferences,shortcutMatches} from './hooks/preferences';
 import { SocialDialog, labels, useSocial } from './components/Social';
 import { AutoUpdate } from './components/AutoUpdate';
@@ -377,7 +378,7 @@ export function App() {
           <div className="flex items-center gap-1" role="group" aria-label="Действия канала">
             <button type="button" className="echo-room-action" title="Код комнаты" aria-label="Код комнаты"
               onClick={() => codeDialog.current?.showModal()}><CallIcon name="code" /></button>
-            <dialog ref={codeDialog} className="echo-glass-settings m-auto rounded-2xl p-5 text-center" aria-label="Код комнаты">
+            <dialog ref={codeDialog} className="echo-glass-settings echo-room-code m-auto rounded-2xl p-5 text-center" aria-label="Код комнаты">
               <p>Код комнаты</p>
               <strong className="my-4 block select-all text-2xl tracking-widest">{room.code}</strong>
               <form method="dialog"><button type="submit" className="rounded-xl bg-[#7056C8] px-5 py-2 text-white">Закрыть</button></form>
@@ -462,6 +463,7 @@ export function App() {
 
   return (
     <div className={light ? 'echo-light' : undefined}>
+      <EmojiFilters/>
       <dialog ref={logoutDialog} className="echo-glass-settings m-auto w-[min(92vw,24rem)] rounded-3xl bg-slate-900 p-6 text-white backdrop:bg-black/60" aria-label="Выход из аккаунта">
         <p className="break-words">Выйти из аккаунта «{logoutTarget?.username}» на этом устройстве?</p>
         {connection?.livekit && logoutTarget?.id===apiClient.getActiveAccount() && <p>Вы также покинете звонок.</p>}

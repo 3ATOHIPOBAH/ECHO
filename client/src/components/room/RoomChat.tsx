@@ -1,3 +1,5 @@
+import {styledEmoji} from '../EmojiStyle';
+import {usePreferences} from '../../hooks/preferences';
 import {Poll,PollCreator,ProfileButton} from '../Community';
 import {SafetyActions} from '../Safety';
 import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
@@ -20,9 +22,9 @@ function encodeFile(file: File): Promise<{name: string; base64: string}> {
   });
 }
 
-function linkify(text: string, confirmLink: (url: string) => void) {
+function linkify(text: string, style:string, confirmLink: (url: string) => void) {
   return text.split(/(https?:\/\/[^\s<>"']+)/gi).map((part, index) => {
-    if (index % 2 === 0) return part;
+    if (index % 2 === 0) return styledEmoji(part,style);
     const trimmed = part.replace(/[.,!?;:]+$/, '');
     try {
       const url = new URL(trimmed);
@@ -111,6 +113,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [hasOlder, setHasOlder] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const {values:{emoji:emojiStyle}}=usePreferences(accountId);
   const [actionError, setActionError] = useState('');
   const viewport = useRef<HTMLDivElement>(null);
   const shouldFollow = useRef(!jump);
@@ -388,7 +391,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
                 <strong className="block truncate" style={{color: message.reply_color ?? undefined}}>
                   {message.reply_username ?? 'Участник'}
                 </strong>
-                <span className="block truncate text-[#C4C9D8]">{quoted}</span>
+                <span className="block truncate text-[#C4C9D8]">{styledEmoji(quoted,emojiStyle)}</span>
               </>;
               return messages.some(item => item.id === replyId)
                 ? <button type="button" className={quoteClass} onClick={() => jumpToMessage(replyId)}>{contents}</button>
@@ -400,7 +403,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
               <button disabled={sending || !edited.trim()} className="mr-3 text-sm">Сохранить</button>
               <button type="button" onClick={() => setEditing(null)}>Отмена</button>
             </form> : message.body && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[#ECEDF5]">
-              {linkify(message.body, setLink)}
+              {linkify(message.body, emojiStyle, setLink)}
               {message.edited && <small className="ml-1 opacity-60">изменено</small>}
             </p>}
             {message.poll && <Poll message={message} vote={i=>void change(message,"vote",String(i))}/>}
@@ -420,7 +423,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
                 if (!votes.length && menu !== message.id) return null;
                 return <button key={emoji} type="button" disabled={sending} aria-pressed={selected}
                   className={'mt-1 rounded-full border px-2 py-1 text-xs ' + (selected ? 'border-violet-400 bg-violet-400/30' : 'border-violet-300/20')}
-                  onClick={() => void change(message,'react',emoji)}>{emoji} {votes.length || ''}</button>;
+                  onClick={() => void change(message,'react',emoji)}>{styledEmoji(emoji,emojiStyle)} {votes.length || ''}</button>;
               })}
               {!mine && menu===message.id && message.user_id && <SafetyActions id={message.user_id} name={username} room={id} message={message.id}/>}
               {mine && menu === message.id && <>
@@ -435,7 +438,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
           {message.ai_reply && <article className="mr-auto w-fit max-w-[88%] rounded-lg border-l-2 border-[#8976D7] bg-[#1D2535] px-3 py-2">
             <strong className="text-xs text-[#DBD2FF]">ECHO AI</strong>
             <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[#ECEDF5]">
-              {linkify(message.ai_reply, setLink)}
+              {linkify(message.ai_reply, emojiStyle, setLink)}
             </p>
           </article>}
         </div>;
@@ -446,7 +449,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
     {reply && <div className="mx-3 flex items-center gap-2 rounded border-l-2 border-[#8976D7] bg-[#20263B] px-3 py-1 text-sm">
       <div className="min-w-0 flex-1">
         <strong className="block truncate" style={{color: reply.nickname_color ?? undefined}}>Ответ {reply.username}</strong>
-        <span className="block truncate text-xs text-[#C4C9D8]">{reply.body || reply.attachment_name || 'Сообщение'}</span>
+        <span className="block truncate text-xs text-[#C4C9D8]">{styledEmoji(reply.body || reply.attachment_name || 'Сообщение',emojiStyle)}</span>
       </div>
       <button type="button" aria-label="Отменить ответ" disabled={sending}
         onClick={() => setReply(null)} className="px-2 text-lg">×</button>

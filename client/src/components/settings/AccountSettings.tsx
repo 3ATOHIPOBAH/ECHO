@@ -1,3 +1,4 @@
+import {EmojiStyle} from '../EmojiStyle';
 import {Customize} from '../Community';
 import {Security} from '../Safety';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -133,6 +134,7 @@ export function AccountSettings({onProfileSaved}: {onProfileSaved: () => void}) 
         }} />
       <p className="text-xs text-[#A6B0C4]">Сохраняется на этом устройстве. В режиме Push-to-Talk микрофон включает клавиша.</p>
     </section>}
+    {ready && <EmojiStyle id={accountId}/>}
     {ready && <Customize key={accountId} id={accountId}/>}
     {ready && <Security id={accountId}/>}
     {message && <p role="status">{message}</p>}

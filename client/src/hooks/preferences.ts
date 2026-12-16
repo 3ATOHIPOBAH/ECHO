@@ -16,7 +16,7 @@ export function usePreferences(id:string) {
   const read = () => localStorage.getItem(key) || '{}';
   const raw = useSyncExternalStore(subscribe, read);
   const legacy = localStorage.getItem('echo-ptt-key') || 'AltRight';
-  const defaults = {ptt:legacy, mic:legacy==='KeyM'?'KeyN':'KeyM', settings:'Ctrl+Comma', audioinput:'default', audiooutput:'default',accent:'',surface:''};
+  const defaults = {ptt:legacy, mic:legacy==='KeyM'?'KeyN':'KeyM', settings:'Ctrl+Comma', audioinput:'default', audiooutput:'default',accent:'',surface:'',emoji:'normal'};
   const values:typeof defaults = {...defaults,...JSON.parse(raw)};
   function save(field:keyof typeof defaults, value:string) {
     localStorage.setItem(key, JSON.stringify({...JSON.parse(read()),[field]:value}));

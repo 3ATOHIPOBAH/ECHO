@@ -21,6 +21,9 @@
   border-radius: .85rem;
   background: #10172bbd;
 }
+.echo-room-code { color: #fff; }
+.echo-light .echo-room-code { color: #21183f; }
+.echo-room-code > p { opacity: .88; }
 .echo-glass-settings [type="file"] { display: block; width: 100%; padding: .35rem; }
 .echo-glass-settings ::file-selector-button,
 .echo-glass-settings button {
