@@ -220,3 +220,20 @@ html[data-surface] .echo-light :is(.echo-glass-settings,.echo-home-card,.echo-ro
   background:color-mix(in srgb,var(--personal-surface) 22%,white) !important;
   color:#191633 !important;
 }
+
+.echo-room-chat article button.echo-message-avatar {
+  display: grid;
+  place-items: center;
+  align-self: center;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #50418a;
+  color: white;
+  font-size: .85rem;
+}
+.echo-message-avatar img { width: 2rem; height: 2rem; border-radius: 50%; object-fit: cover; }

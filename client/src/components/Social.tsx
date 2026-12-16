@@ -1,5 +1,5 @@
 import {useEffect, useState, useRef} from 'react';
-import {apiClient, type Presence, type Social, type AdminData} from '../services/api';
+import {apiClient, type PublicProfile, type Presence, type Social, type AdminData} from '../services/api';
 import {RoomChat} from './room/RoomChat';
 
 export const labels = {online:'В сети', away:'Отошёл', dnd:'Не беспокоить', invisible:'Невидимка', offline:'Не в сети'};
@@ -29,6 +29,23 @@ export function SocialDialog({social, peer, close, profile}: {
   social:Social; peer:[string,string] | 'admin'; close:()=>void; profile:()=>void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [profiles,setProfiles]=useState<Record<string,PublicProfile>>({});
+  const peerId=peer==='admin'?null:peer[0];
+  useEffect(()=>{
+    if(!peerId)return;
+    let active=true;
+    async function refresh(){
+      await Promise.all([social.id,peerId!].map(async id=>{
+        try {
+          const {name,avatar,color,frame}=await apiClient.card(id);
+          if(active)setProfiles(current=>({...current,[id]:{id,username:name,avatar,frame,nickname_color:color}}));
+        } catch { /* Keep the last available avatar while reconnecting. */ }
+      }));
+    }
+    void refresh();
+    const timer=window.setInterval(refresh,30000);
+    return ()=>{active=false;window.clearInterval(timer);};
+  },[social.id,peerId]);
   useEffect(() => {
     const node = dialog.current!;
     node.showModal();
@@ -43,7 +60,7 @@ export function SocialDialog({social, peer, close, profile}: {
       <div className="min-h-0 flex-1 overflow-auto">
         {peer === 'admin' ? social.admin && <Admin me={social.id}/> :
           <RoomChat key={peer[0]} id={'dm:'+peer[0]} accountId={social.id} visible channel={false}
-            profiles={{}} jump={null} onOpenProfile={profile} onNewMessages={ignore}/>}
+            profiles={profiles} jump={null} onOpenProfile={profile} onNewMessages={ignore}/>}
       </div>
     </div>
   </dialog>;

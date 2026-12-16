@@ -13,6 +13,18 @@ import { apiClient, serverAddress, saveServerAddress, usesHostedServer, type Fri
 const field = 'w-full min-w-0 rounded-lg border border-[#2E333B] bg-[#1A1D23] px-4 py-3';
 const button = 'rounded-lg bg-[#6C5CE7] px-4 py-3 font-semibold disabled:opacity-50';
 
+function ChatAvatar({id,name}:{id:string;name:string}){
+  const [avatar,setAvatar]=useState<string|null>(null);
+  useEffect(()=>{
+    let active=true;
+    apiClient.card(id).then(card=>{if(active)setAvatar(card.avatar);}).catch(()=>undefined);
+    return ()=>{active=false;};
+  },[id]);
+  return <span className="echo-channel-avatar" aria-hidden="true">
+    {avatar?<img src={avatar} alt=""/>:Array.from(name)[0]?.toUpperCase()}
+  </span>;
+}
+
 export function WelcomeScreen({ onDirect, directUnread, onRoom, unread, onSessionChange, switchingAccount, onBusyChange }: {
   onDirect?: (id:string,name:string)=>void;
   directUnread?: [string,string,number][];
@@ -27,6 +39,9 @@ export function WelcomeScreen({ onDirect, directUnread, onRoom, unread, onSessio
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [chatsOpen,setChatsOpen]=useState(false);
+  const [friendsReady,setFriendsReady]=useState(false);
+  const unreadByFriend=new Map(directUnread?.map(([id,,count])=>[id,count]));
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [invitations, setInvitations] = useState<ChannelInvitation[]>([]);
   const [channels, setChannels] = useState<RoomInfo[]>([]);
@@ -34,6 +49,8 @@ export function WelcomeScreen({ onDirect, directUnread, onRoom, unread, onSessio
   const [invitePending, setInvitePending] = useState(false);
   const [friends, setFriends] = useState<Friend[]>([]);
 
+  const chats=friends.filter(friend=>friend.status==='friend')
+    .sort((a,b)=>Number(unreadByFriend.has(b.id))-Number(unreadByFriend.has(a.id)));
   useEffect(() => { onSessionChange(signedIn); }, [signedIn, onSessionChange]);
 
   useEffect(() => {
@@ -45,9 +62,9 @@ export function WelcomeScreen({ onDirect, directUnread, onRoom, unread, onSessio
         if (active) setChannels(rooms.filter(room => room.is_permanent));
         const pending = await apiClient.channelInvitations();
         if (active) setInvitations(pending);
-        if (friendsOpen) {
+        if (friendsOpen || chatsOpen) {
           const list = await apiClient.listFriends();
-          if (active) setFriends(list);
+          if (active) {setFriends(list);setFriendsReady(true);}
         }
       } catch {
         if (active && !apiClient.isSignedIn()) setSignedIn(false);
@@ -56,7 +73,7 @@ export function WelcomeScreen({ onDirect, directUnread, onRoom, unread, onSessio
     void refresh();
     const timer = window.setInterval(() => void refresh(), 5000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [signedIn, friendsOpen]);
+  }, [signedIn, friendsOpen, chatsOpen]);
 
   async function run(action: () => Promise<void>) {
     if (busy || switchingAccount) return;
@@ -229,7 +246,7 @@ export function WelcomeScreen({ onDirect, directUnread, onRoom, unread, onSessio
         </>}
         {error && <p role="alert" className="text-sm text-[#FF737F]">{error}</p>}
       </div>
-      {signedIn && <aside className="echo-home-sidebar" aria-label="Друзья и каналы">
+      {signedIn && <aside className="echo-home-sidebar" aria-label="Друзья, чаты и каналы">
         <details className="echo-friends-menu" onToggle={event => setFriendsOpen(event.currentTarget.open)}>
           <summary>Друзья</summary>
           <div className="mt-3 space-y-3">
@@ -254,6 +271,24 @@ export function WelcomeScreen({ onDirect, directUnread, onRoom, unread, onSessio
                 {friend.status === 'friend' ? 'Удалить' : friend.status === 'incoming' ? 'Отклонить' : 'Отозвать'}
               </button>
             </div>)}
+          </div>
+        </details>
+        <details className="echo-friends-menu" onToggle={event=>setChatsOpen(event.currentTarget.open)}>
+          <summary>Чаты{directUnread?.length ? ' · '+directUnread.reduce((sum,row)=>sum+row[2],0) : ''}</summary>
+          <div className="mt-3 max-h-[42dvh] space-y-2 overflow-y-auto">
+            {!chats.length && <p className="text-sm opacity-75">{friendsReady?'Здесь появятся чаты с друзьями':'Загрузка…'}</p>}
+            {chatsOpen && chats.map(friend=>{
+              const count=unreadByFriend.get(friend.id);
+              return <button key={friend.id} type="button" className="echo-channel-item"
+                disabled={!onDirect || busy} onClick={()=>onDirect?.(friend.id,friend.username)}>
+                <ChatAvatar id={friend.id} name={friend.username}/>
+                <span className="min-w-0 flex-1 text-left">
+                  <strong className="block truncate">{friend.username}</strong>
+                  <span className="text-xs opacity-70">{labels[friend.presence ?? 'offline']}</span>
+                </span>
+                {!!count && <span className="rounded-full bg-violet-600 px-2 py-1 text-xs text-white">{count}</span>}
+              </button>;
+            })}
           </div>
         </details>
         <section aria-label="Постоянные каналы" className="echo-channel-list space-y-2">

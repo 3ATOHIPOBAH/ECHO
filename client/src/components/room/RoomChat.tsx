@@ -361,11 +361,11 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
               (reply?.id === message.id || highlighted === message.id ? 'ring-2 ring-[#B9A6FF]' : '')}>
             <div className="flex flex-wrap items-baseline gap-x-2">
               {mine ? <button type="button" aria-label="Открыть свой профиль" title="Открыть свой профиль"
-                className="grid h-5 w-5 shrink-0 place-items-center overflow-hidden self-center rounded-full bg-[#4a3c82] text-[10px]"
+                data-frame={profile?.frame} className="echo-message-avatar"
                 onClick={onOpenProfile}>
                 {profile?.avatar ? <img src={profile.avatar} alt="" className="h-full w-full object-cover" /> : Array.from(username)[0]?.toUpperCase()}
-              </button> : message.user_id && <ProfileButton id={message.user_id} name={username} className="grid h-6 w-6 shrink-0 place-items-center self-center rounded-full bg-indigo-500/30">
-                {profile?.avatar?<img data-frame={profile.frame} src={profile.avatar} alt="" className="h-6 w-6 rounded-full object-cover"/>:username[0]}
+              </button> : message.user_id && <ProfileButton id={message.user_id} name={username} className="echo-message-avatar">
+                {profile?.avatar?<img data-frame={profile.frame} src={profile.avatar} alt="" className="h-full w-full rounded-full object-cover"/>:username[0]}
               </ProfileButton>}
               <DiscoveryBadge text={message.discovery_badge} /> <ProfileTag text={message.annual_badge} color={message.annual_badge_color} />
               {channel && accountId && !mine ? <button type="button" disabled={sending || askingAi}
