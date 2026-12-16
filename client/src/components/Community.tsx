@@ -1,12 +1,49 @@
 import {resizeProfileImage} from '../services/avatar';
-import {useEffect,useRef,useState,type ReactNode} from 'react';
-import {apiClient,type Card,type RoomMessage} from '../services/api';
+import {createContext,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
+import {apiClient,type Card,type Friend,type RoomMessage} from '../services/api';
 import {SafetyActions} from './Safety';
 
 function Awards({card}:{card:Card}){
   return <div className="flex flex-wrap gap-2 text-xs">
     {card.badges.map(b=><span className="rounded-full bg-indigo-500/25 px-3 py-1" key={b}>✦ {b}</span>)}
     {card.achievements.map(a=><span className="rounded-full bg-amber-400/15 px-3 py-1" key={a}>★ {a}</span>)}
+  </div>;
+}
+
+export const OpenConversation=createContext<(peer:[string,string])=>void>(()=>{});
+
+function ContactActions({id,name,close}:{id:string;name:string;close:()=>void}){
+  const openConversation=useContext(OpenConversation);
+  const [status,setStatus]=useState<Friend['status']|'none'|'loading'>('loading');
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  async function refresh(){
+    const friends=await apiClient.listFriends();
+    setStatus(friends.find(friend=>friend.id===id)?.status ?? 'none');
+  }
+  useEffect(()=>{
+    const update=()=>void refresh().catch(()=>setError('Не удалось обновить статус дружбы'));
+    update();
+    const timer=window.setInterval(update,5000);
+    return ()=>window.clearInterval(timer);
+  },[id]);
+  async function add(){
+    setError('');
+    setBusy(true);
+    try {
+      if(status==='incoming') await apiClient.respondToFriend(id,true);
+      else await apiClient.requestFriend(name);
+      await refresh();
+    } catch {setError('Не удалось изменить статус дружбы');}
+    finally {setBusy(false);}
+  }
+  return <div className="space-y-2 border-b border-white/10 pb-3">
+    {status!=='friend' && <button type="button" className="w-full" disabled={busy || status==='loading' || status==='outgoing'} onClick={()=>void add()}>
+      {status==='incoming'?'Принять заявку':status==='outgoing'?'Заявка отправлена':status==='loading'?'Загрузка…':'Добавить в друзья'}
+    </button>}
+    <button type="button" className="w-full" disabled={status!=='friend'} title={status==='friend'?undefined:'Чат доступен после подтверждения дружбы'}
+      onClick={()=>{close();openConversation([id,name]);}}>Открыть чат</button>
+    {error && <p role="alert">{error}</p>}
   </div>;
 }
 
@@ -18,11 +55,14 @@ export function ProfileButton({id,children,className,name}:{id:string;children:R
     setCard(undefined);
     setError(false);
     dialog.current?.showModal();
-    try {setCard(await apiClient.card(id));} catch {setError(true);}
+    try {
+      const result=await apiClient.card(id);
+      if(dialog.current?.open)setCard(result);
+    } catch {setError(true);}
   }
   return <>
     <button type="button" className={className} aria-label={'Профиль · '+name} onClick={()=>void open()}>{children}</button>
-    <dialog ref={dialog} aria-label={'Профиль · '+name} className="echo-glass-settings m-auto max-h-[88dvh] w-[min(92vw,24rem)] overflow-auto rounded-3xl bg-slate-900 text-left text-sm font-normal text-white backdrop:bg-black/60">
+    <dialog ref={dialog} onClose={()=>setCard(undefined)} aria-label={'Профиль · '+name} className="echo-glass-settings m-auto max-h-[88dvh] w-[min(92vw,24rem)] overflow-auto rounded-3xl bg-slate-900 text-left text-sm font-normal text-white backdrop:bg-black/60">
       <div className="h-28 bg-gradient-to-br from-indigo-700 via-violet-500 to-cyan-300">
         {card?.banner && <img className="h-full w-full object-cover" alt="" src={card.banner}/>}
       </div>
@@ -34,6 +74,7 @@ export function ProfileButton({id,children,className,name}:{id:string;children:R
         <h3 className="break-all text-xl font-bold" style={{color:card.color||undefined}}>{card.name}</h3>
         <Awards card={card}/>
         <p className="whitespace-pre-wrap break-words">{card.bio}</p>
+        <ContactActions id={id} name={card.name} close={()=>dialog.current?.close()}/>
         <SafetyActions id={id} name={card.name}/>
       </div>:<p className="p-5">{error?'Профиль недоступен':'Загрузка…'}</p>}
     </dialog>

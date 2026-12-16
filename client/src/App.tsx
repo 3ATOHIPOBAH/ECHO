@@ -1,3 +1,4 @@
+import {OpenConversation} from './components/Community';
 import {EmojiFilters} from './components/EmojiStyle';
 import {usePreferences,shortcutMatches} from './hooks/preferences';
 import { SocialDialog, labels, useSocial } from './components/Social';
@@ -462,6 +463,7 @@ export function App() {
   }
 
   return (
+    <OpenConversation.Provider value={setPeer}>
     <div className={light ? 'echo-light' : undefined}>
       <EmojiFilters/>
       <dialog ref={logoutDialog} className="echo-glass-settings m-auto w-[min(92vw,24rem)] rounded-3xl bg-slate-900 p-6 text-white backdrop:bg-black/60" aria-label="Выход из аккаунта">
@@ -569,5 +571,6 @@ export function App() {
         {testDevices && <DeviceTest microphoneId={values.audioinput==='default'?undefined:values.audioinput} onClose={() => setTestDevices(false)} />}
       </div>
     </div>
+    </OpenConversation.Provider>
   );
 }
