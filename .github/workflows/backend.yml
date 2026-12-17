@@ -1,0 +1,31 @@
+name: ECHO Linux backend
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['backend/**', '.github/workflows/backend.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked --bin echo-backend
+      - run: |
+          cd target/release
+          sha256sum echo-backend > SHA256SUMS
+          tar czf echo-linux.tar.gz echo-backend SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: echo-linux-x64
+          path: backend/target/release/echo-linux.tar.gz
+          if-no-files-found: error
+          retention-days: 7
