@@ -282,7 +282,7 @@ html[data-surface] .echo-light :is(.echo-glass-settings,.echo-home-card,.echo-ro
 .echo-dm-cover { height:110px; background:linear-gradient(125deg,#5844a4,#44889e); }
 .echo-dm-face { width:76px; height:76px; display:grid; place-items:center; background:#6459ae; color:white; border:4px solid var(--dm-side); border-radius:50%; overflow:hidden; margin-top:-38px; position:relative; }
 .echo-dm-face img,.echo-dm-cover img { width:100%; height:100%; object-fit:cover; }
-.echo-dm-layout > :is(aside,.echo-room-chat) {
+.echo-dm .echo-dm-layout > :is(aside,.echo-room-chat) {
   min-width:0;
   background:var(--dm-sheen),var(--dm-main);
   border:1px solid var(--dm-edge);
@@ -305,7 +305,7 @@ html[data-surface] .echo-light :is(.echo-glass-settings,.echo-home-card,.echo-ro
 .echo-dm-line > div > button[aria-label^="Увеличить фото"] img { display:block; max-height:min(380px,45dvh); }
 .echo-dm .echo-room-chat > form { border:0; border-radius:12px; background:var(--dm-rule); margin:10px; padding:5px; align-items:stretch; }
 .echo-dm .echo-room-chat > form :is(input[type=text],input:not([type]),label,textarea) { background:transparent; border:0; }
-.echo-light .echo-dm { --dm-side:#f1f2fa; --dm-main:#ffffff94; --dm-edge:#b8abd7; --dm-sheen:linear-gradient(145deg,#ffffffad,#f4effc66); --dm-shadow:inset 0 1px 0 #fff,0 14px 36px #4634681f; --dm-rule:#42337b13; color:#232739; }
+.echo-light .echo-dm { --dm-side:#f1f2fa; --dm-main:#ffffff73; --dm-edge:#b8abd7; --dm-sheen:linear-gradient(145deg,#ffffffad,#f4effc66); --dm-shadow:inset 0 1px 0 #fff,0 14px 36px #4634681f; --dm-rule:#42337b13; color:#232739; }
 .echo-light .echo-dm-line time { color:#666e80; }
 @media (hover:hover) {
   .echo-dm-line:not(:hover):not(:focus-within) > div:first-child > button[aria-expanded=false] { opacity:0; }
@@ -317,7 +317,7 @@ html[data-surface] .echo-light :is(.echo-glass-settings,.echo-home-card,.echo-ro
 @media (max-width:740px) {
   .echo-dm { width:100vw; height:100dvh; border:0; border-radius:0; }
   .echo-dm-layout { grid-template-columns:minmax(0,1fr); padding:0; }
-  .echo-dm-layout > .echo-room-chat { border-radius:0; border:0; }
+  .echo-dm .echo-dm-layout > .echo-room-chat { border-radius:0; border:0; }
   .echo-dm-list { display:none; }
   .echo-dm .echo-dm-line { padding-left:42px; padding-right:28px; }
   .echo-dm-line > div:first-child > .echo-message-avatar { left:0; }
