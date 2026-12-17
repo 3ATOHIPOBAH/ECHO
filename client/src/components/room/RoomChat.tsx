@@ -10,6 +10,45 @@ import { ChatPhoto, photoType } from './ChatPhoto';
 
 const FILE_LIMIT = 5 * 1024 * 1024;
 
+async function compressPhoto(file: File): Promise<File> {
+  if (!/\.(jpe?g|png)$/i.test(file.name) || !['image/jpeg', 'image/png'].includes(file.type)) return file;
+  let bitmap: ImageBitmap | undefined;
+  try {
+    if (file.type === 'image/png') {
+      // Animated PNG files contain acTL before the first image frame.
+      const bytes = new DataView(await file.arrayBuffer());
+      for (let offset = 8; offset + 12 <= bytes.byteLength; offset += bytes.getUint32(offset) + 12) {
+        const chunk = bytes.getUint32(offset + 4);
+        if (chunk === 0x6163544c) return file;
+        if (chunk === 0x49444154) break;
+      }
+    }
+    const image = new Image();
+    const url = URL.createObjectURL(file);
+    try {
+      image.src = url;
+      await image.decode();
+      if (image.naturalWidth * image.naturalHeight > 24000000) return file;
+      bitmap = await createImageBitmap(file);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext('2d');
+    if (!context) return file;
+    context.drawImage(bitmap, 0, 0);
+    const webp = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/webp', 0.9));
+    if (!webp || webp.type !== 'image/webp' || !webp.size || webp.size >= file.size) return file;
+    return new File([webp], file.name.replace(/\.[^.]+$/, '.webp'), {type: webp.type});
+  } catch {
+    return file;
+  } finally {
+    bitmap?.close();
+  }
+}
+
 function encodeFile(file: File): Promise<{name: string; base64: string}> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -305,7 +344,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
     setSending(true);
     setActionError('');
     try {
-      await apiClient.sendRoomMessage(id, body, file ? await encodeFile(file) : undefined, reply?.id);
+      await apiClient.sendRoomMessage(id, body, file ? await encodeFile(await compressPhoto(file)) : undefined, reply?.id);
       setReply(null);
       setFile(null);
       setDraft('');
