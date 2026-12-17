@@ -79,7 +79,8 @@ function merge(messages: RoomMessage[], incoming: RoomMessage[]) {
     .sort((a, b) => a.id - b.id);
 }
 
-export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, profiles, onOpenProfile}: {
+export function RoomChat({directName, onCloseDirect, id, channel, visible, accountId, jump, onNewMessages, profiles, onOpenProfile}: {
+  directName?:string; onCloseDirect?:()=>void;
   id: string; channel: boolean; visible: boolean; accountId: string;
   jump: {id: number; sequence: number} | null;
   onNewMessages: (roomId: string, messages: RoomMessage[]) => void;
@@ -396,10 +397,11 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
     }} className="echo-room-chat relative flex h-full min-h-0 min-w-0 flex-col border-l border-[#2B3344] bg-[#151B26]" aria-label="Чат">
     {dragging && <div className="pointer-events-none absolute inset-2 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-violet-300 bg-[#23194bed] text-white">Отпустите файл · до 5 МБ</div>}
     <header className="flex items-center justify-between border-b border-[#2B3344] px-4 py-3">
-      <h2 className="text-sm font-semibold">{direct ? 'Личные сообщения' : channel ? 'Чат канала' : 'Чат комнаты'}</h2>
+      <h2 className="min-w-0 truncate text-sm font-semibold">{direct ? directName : channel ? 'Чат канала' : 'Чат комнаты'}</h2>
       <button type="button" className="ml-auto mr-2 rounded-xl bg-violet-400/15 px-2 py-1 text-xs"
         aria-expanded={pinsOpen} onClick={()=>{setPinsLoaded(false);setPins([]);setPinsOpen(!pinsOpen);}}>Закрепы</button>
       <PollCreator id={id}/>
+      {direct && <button type="button" className="ml-2 h-8 w-8 shrink-0 text-xl" aria-label="Закрыть переписку" onClick={onCloseDirect}>×</button>}
     </header>
     {pinsOpen && <div className="echo-pop max-h-48 shrink-0 overflow-y-auto border-b border-violet-400/20 bg-violet-400/10 p-2 text-sm">
       {!pinsLoaded ? 'Загрузка…' : !pins.length ? 'Пока нет закреплённых сообщений' : pins.map(pin=>
@@ -433,7 +435,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
         const quoteClass = 'mt-1 block w-full min-w-0 overflow-hidden rounded border-l-2 border-[#8976D7] bg-[#191A2A] px-2 py-1 text-left text-xs';
         return <div key={message.id} className="space-y-2">
           <article id={`echo-message-${id}-${message.id}`} aria-label={`Сообщение от ${username}`}
-            className={(photo ? 'w-80 ' : 'w-fit ') + 'min-w-28 max-w-[88%] rounded-lg px-3 py-2 ' +
+            className={direct ? 'echo-dm-line '+(reply?.id===message.id || highlighted===message.id?'echo-dm-mark':'') : (photo ? 'w-80 ' : 'w-fit ') + 'min-w-28 max-w-[88%] rounded-lg px-3 py-2 ' +
               (mine ? 'ml-auto bg-[#30274A] ' : 'mr-auto bg-[#1D2535] ') +
               (reply?.id === message.id || highlighted === message.id ? 'ring-2 ring-[#B9A6FF]' : '')}>
             <div className="flex flex-wrap items-baseline gap-x-2">
@@ -444,7 +446,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
               </button> : message.user_id && <ProfileButton id={message.user_id} name={username} className="echo-message-avatar">
                 {profile?.avatar?<img data-frame={profile.frame} src={profile.avatar} alt="" className="h-full w-full rounded-full object-cover"/>:username[0]}
               </ProfileButton>}
-              <DiscoveryBadge text={message.discovery_badge} /> <ProfileTag text={message.annual_badge} color={message.annual_badge_color} />
+              {!direct && <><DiscoveryBadge text={message.discovery_badge} /> <ProfileTag text={message.annual_badge} color={message.annual_badge_color} /></>}
               {channel && accountId && !mine ? <button type="button" disabled={sending || askingAi}
                 title="Упомянуть в сообщении" aria-label={`Упомянуть ${username}`}
                 className="break-all text-xs font-bold text-[#DBD2FF] hover:underline"
@@ -453,14 +455,14 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
               </button> : <strong className="break-all text-xs text-[#DBD2FF]" style={{color: nameColor ?? undefined}}>
                 {username}
               </strong>}
-              <ProfileTag text={message.tag_text} color={message.tag_color} />
+              {!direct && <ProfileTag text={message.tag_text} color={message.tag_color} />}
               {message.pinned && <span className="text-xs" title="Закреплено">📌</span>}
               <time className="text-[11px] text-[#A6B0C4]" dateTime={message.created_at}>
                 {new Date(message.created_at).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})}
               </time>
-              <button type="button" className="echo-reply-button ml-auto px-1 text-xs text-[#C8BFED]"
+              {!direct && <button type="button" className="echo-reply-button ml-auto px-1 text-xs text-[#C8BFED]"
                 aria-label={`Ответить на сообщение от ${username}`} disabled={sending}
-                onClick={() => {setReply(message); composer.current?.focus();}}>Ответить</button>
+                onClick={() => {setReply(message); composer.current?.focus();}}>Ответить</button>}
               <button type="button" className="rounded-lg px-2 text-lg hover:bg-violet-400/20" aria-label="Действия с сообщением"
                 aria-expanded={menu === message.id} onClick={() => setMenu(menu === message.id ? null : message.id)}>⋯</button>
             </div>
@@ -487,7 +489,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
             {message.poll && <Poll message={message} vote={i=>void change(message,"vote",String(i))}/>}
             {message.attachment_name && photo &&
               <ChatPhoto roomId={id} messageId={message.id} name={message.attachment_name} type={photo} />}
-            {message.attachment_name && <button type="button" disabled={downloadId !== null}
+            {message.attachment_name && (!direct || !photo || menu===message.id) && <button type="button" disabled={downloadId !== null}
               className="mt-2 block max-w-full rounded-lg border border-[#354157] bg-[#192334] px-3 py-2 text-left text-sm"
               onClick={() => void download(message)}>
               <span className="block break-all text-[#DDD6FE]">{message.attachment_name}</span>
@@ -504,6 +506,8 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
                   onClick={() => void change(message,'react',emoji)}>{styledEmoji(emoji,emojiStyle)} {votes.length || ''}</button>;
               })}
               {!mine && menu===message.id && message.user_id && <SafetyActions id={message.user_id} name={username} room={id} message={message.id}/>}
+              {direct && menu===message.id && <button type="button" className="p-1 text-xs" disabled={sending}
+                onClick={()=>{setReply(message);setMenu(null);composer.current?.focus();}}>Ответить</button>}
               {menu === message.id && message.can_pin && <button type="button" disabled={sending} className="echo-pop p-1 text-xs"
                 onClick={()=>void change(message,message.pinned?'unpin':'pin')}>{message.pinned?'Открепить':'Закрепить'}</button>}
               {mine && menu === message.id && <>
@@ -559,7 +563,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
         if (file) return setActionError('Сначала уберите текущее вложение');
         attach(files[0]);
       }} ref={composer} className="min-w-0 flex-1 rounded-lg bg-[#252E40] px-3 py-2 text-sm" aria-label="Сообщение" enterKeyHint="send"
-        value={draft} disabled={sending} maxLength={2000} placeholder={direct ? 'Личное сообщение' : channel ? "Сообщение, @ник или /ai вопрос" : "Сообщение или /ai вопрос"} onChange={event => {setDraft(event.target.value); typedAt.current = event.target.value.trim() ? Date.now() : 0;}} />
+        value={draft} disabled={sending} maxLength={2000} placeholder={direct ? 'Написать ' + (directName || 'сообщение') : channel ? "Сообщение, @ник или /ai вопрос" : "Сообщение или /ai вопрос"} onChange={event => {setDraft(event.target.value); typedAt.current = event.target.value.trim() ? Date.now() : 0;}} />
       <button className="rounded-lg bg-[#7056C8] px-3 text-sm disabled:opacity-40" disabled={(!draft.trim() && !file) || sending}>Отправить</button>
     </form>
     <dialog ref={dialog} onClose={() => setLink('')} aria-labelledby="echo-link-title"

@@ -81,7 +81,7 @@
     radial-gradient(ellipse at 100% 0%, #d7cdf8, transparent 65%);
   --channel-base: #fbf0f7;
 }
-.echo-light .echo-welcome.echo-home {
+.echo-light .echo-welcome.echo-home, .echo-light dialog.echo-dm {
   background-image: url('./components/welcome/echo-light-wallpaper.jpg');
   background-position: center;
 }

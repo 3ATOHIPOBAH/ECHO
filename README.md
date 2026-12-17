@@ -12,11 +12,17 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/3ATOHIPOBAH/ECHO/releases/tag/v1.1.1"><img alt="ECHO 1.1.1" src="https://img.shields.io/badge/ECHO-1.1.1-725AE8?style=flat-square"></a>
+  <a href="https://github.com/3ATOHIPOBAH/ECHO/releases/tag/v1.1.2"><img alt="ECHO 1.1.2" src="https://img.shields.io/badge/ECHO-1.1.2-725AE8?style=flat-square"></a>
   <a href="https://github.com/3ATOHIPOBAH/ECHO/actions/workflows/backend.yml"><img alt="Сборка сервера" src="https://github.com/3ATOHIPOBAH/ECHO/actions/workflows/backend.yml/badge.svg"></a>
 </p>
 
-## Новое в 1.1.1
+## Новое в 1.1.2
+
+Откройте **Чаты** и выберите друга. На широком экране слева можно искать собеседников, справа — посмотреть профиль. На телефоне переписка занимает весь экран.
+
+Сообщения выровнены слева, фотографии открываются по нажатию. Ответ, реакции и другие действия доступны через **⋯**. Фон и стеклянные панели подстраиваются под светлую и тёмную темы ECHO.
+
+## Возможности 1.1.1
 
 | Что появилось | Как пользоваться |
 | --- | --- |
