@@ -98,6 +98,8 @@ pub(super) fn valid_avatar(avatar: &str) -> bool {
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Profile {
     #[sqlx(default)]
+    custom_status: String,
+    #[sqlx(default)]
     presence: Option<String>,
     id: String,
     username: String,
@@ -202,7 +204,7 @@ pub async fn participants(
     }
     let users = sqlx::query_as::<_, Profile>(
         "SELECT u.id, u.username, u.avatar, u.frame, u.nickname_color, u.tag_text, u.tag_color,
-                CASE WHEN u.heartbeat > unixepoch()-45 AND u.presence!='invisible' THEN u.presence ELSE 'offline' END AS presence,
+                u.custom_status, CASE WHEN u.heartbeat > unixepoch()-45 AND u.presence!='invisible' THEN u.presence ELSE 'offline' END AS presence,
                 (SELECT label FROM discovery_badges WHERE user_id = u.id) AS discovery_badge,
                 (SELECT label FROM annual_badges WHERE user_id = u.id) AS annual_badge,
                 (SELECT color FROM annual_badge_palette WHERE slot = 1) AS annual_badge_color FROM participants p
@@ -288,8 +290,8 @@ pub async fn customize(State(state):State<Arc<AppState>>, user:AuthUser, Json(in
 
 pub async fn card(State(state):State<Arc<AppState>>, user:AuthUser, Path(id):Path<String>)
     ->Result<Json<serde_json::Value>,AppError>{
-    let (name,avatar,bio,banner,frame,early,color):(String,Option<String>,String,Option<String>,String,bool,Option<String>)=
-        sqlx::query_as("SELECT username,avatar,bio,banner,frame,early,nickname_color FROM users WHERE id=? AND is_active=1")
+    let (custom_status,name,avatar,bio,banner,frame,early,color):(String,String,Option<String>,String,Option<String>,String,bool,Option<String>)=
+        sqlx::query_as("SELECT custom_status,username,avatar,bio,banner,frame,early,nickname_color FROM users WHERE id=? AND is_active=1")
             .bind(&id).fetch_optional(&state.db).await?.ok_or(AppError::NotFound)?;
     let mut badges=Vec::new();
     if super::social::admin(&id){badges.push("Администратор");}
@@ -306,6 +308,6 @@ pub async fn card(State(state):State<Arc<AppState>>, user:AuthUser, Path(id):Pat
     if messages>=100 {achievements.push("100 сообщений");}
     if channels>0 {achievements.push("Создатель канала");}
     let collection=if user.id==id {super::channel::collection(&state.db,&id).await?} else {Vec::new()};
-    Ok(Json(serde_json::json!({ "name":name,"color":color,"avatar":avatar,"bio":bio,"banner":banner,
+    Ok(Json(serde_json::json!({ "custom_status":custom_status,"name":name,"color":color,"avatar":avatar,"bio":bio,"banner":banner,
         "frame":frame,"badges":badges,"achievements":achievements,"collection":collection })))
 }

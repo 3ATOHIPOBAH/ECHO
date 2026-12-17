@@ -237,3 +237,14 @@ html[data-surface] .echo-light :is(.echo-glass-settings,.echo-home-card,.echo-ro
   font-size: .85rem;
 }
 .echo-message-avatar img { width: 2rem; height: 2rem; border-radius: 50%; object-fit: cover; }
+
+@keyframes echo-soft-enter {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .echo-pop, .echo-room-chat article, dialog[open] > :first-child,
+  details[open] > :not(summary), [role="menu"], .echo-room-chat button[aria-expanded="true"] {
+    animation: echo-soft-enter 180ms ease-out;
+  }
+}

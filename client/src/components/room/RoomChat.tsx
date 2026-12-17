@@ -161,6 +161,27 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
   const newest = messages[messages.length - 1]?.id;
   const lastReported = useRef<number | null>(null);
   const direct = id.startsWith('dm:');
+  const [pinJump,setPinJump]=useState<{id:number} | null>(null);
+  useEffect(()=>setPinJump(null),[jump,id]);
+  const [pinsOpen,setPinsOpen]=useState(false);
+  const [pins,setPins]=useState<RoomMessage[]>([]);
+  const [pinsLoaded,setPinsLoaded]=useState(false);
+  const [pinsRevision,setPinsRevision]=useState(0);
+  useEffect(()=>{
+    if (!pinsOpen || !visible) return;
+    let active=true;
+    async function refreshPins() {
+      try {
+        const batch=await apiClient.roomMessages(id,undefined,true);
+        if (active) {setPins(batch.reverse());setPinsLoaded(true);}
+      } catch {
+        if (active) {setPins([]);setPinsOpen(false);setActionError('Не удалось загрузить закреплённые сообщения');}
+      }
+    }
+    void refreshPins();
+    const timer=setInterval(refreshPins,5000);
+    return ()=>{active=false;clearInterval(timer);};
+  },[id,visible,pinsOpen,pinsRevision,blockRevision]);
   const [menu, setMenu] = useState<number | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [edited, setEdited] = useState('');
@@ -188,13 +209,14 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
     return () => {active = false; clearInterval(timer);};
   }, [visible, id, direct]);
 
-  async function change(message: RoomMessage, action: 'react'|'edit'|'delete'|'vote', value = '') {
+  async function change(message: RoomMessage, action: 'react'|'edit'|'delete'|'vote'|'pin'|'unpin', value = '') {
     if (sending || (action === 'delete' && !window.confirm('Удалить сообщение для всех?'))) return;
     setSending(true);
     setActionError('');
     try {
       await apiClient.changeMessage(id, message.id, action, value);
       setMenu(null);
+      if (action==='pin' || action==='unpin' || action==='delete') setPinsRevision(n=>n+1);
       setEditing(null);
       if (action === 'delete' && reply?.id === message.id) setReply(null);
       const batch = await apiClient.roomMessages(id, message.id + 1);
@@ -252,20 +274,21 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
   }, [newest, visible]);
 
   useEffect(() => {
-    if (!jump) return;
+    const destination = pinJump ?? jump;
+    if (!destination) return;
     let active = true;
     shouldFollow.current = false;
-    void apiClient.roomMessages(id, jump.id + 1).then(batch => {
+    void apiClient.roomMessages(id, destination.id + 1).then(batch => {
       if (!active) return;
-      if (!batch.some(message => message.id === jump.id)) {
+      if (!batch.some(message => message.id === destination.id)) {
         setActionError('Сообщение больше недоступно');
         return;
       }
       setMessages(current => merge(current, batch));
-      setTarget(jump.id);
+      setTarget(destination.id);
     }).catch(() => { if (active) setActionError('Не удалось открыть сообщение'); });
     return () => {active = false;};
-  }, [id, jump]);
+  }, [id, jump, pinJump]);
 
   useEffect(() => {
     if (target === null || !visible) return;
@@ -374,8 +397,23 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
     {dragging && <div className="pointer-events-none absolute inset-2 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-violet-300 bg-[#23194bed] text-white">Отпустите файл · до 5 МБ</div>}
     <header className="flex items-center justify-between border-b border-[#2B3344] px-4 py-3">
       <h2 className="text-sm font-semibold">{direct ? 'Личные сообщения' : channel ? 'Чат канала' : 'Чат комнаты'}</h2>
+      <button type="button" className="ml-auto mr-2 rounded-xl bg-violet-400/15 px-2 py-1 text-xs"
+        aria-expanded={pinsOpen} onClick={()=>{setPinsLoaded(false);setPins([]);setPinsOpen(!pinsOpen);}}>Закрепы</button>
       <PollCreator id={id}/>
     </header>
+    {pinsOpen && <div className="echo-pop max-h-48 shrink-0 overflow-y-auto border-b border-violet-400/20 bg-violet-400/10 p-2 text-sm">
+      {!pinsLoaded ? 'Загрузка…' : !pins.length ? 'Пока нет закреплённых сообщений' : pins.map(pin=>
+        <div key={pin.id} className="flex items-center gap-2">
+          <button type="button" className="min-w-0 flex-1 rounded-xl p-2 text-left hover:bg-violet-400/15" onClick={()=>{
+            setPinsOpen(false);
+            setPinJump({id:pin.id});
+          }}>
+            <strong className="block truncate">{pin.username}</strong>
+            <span className="block truncate">{pin.body || pin.attachment_name || 'Опрос'}</span>
+          </button>
+          {pin.can_pin && <button type="button" disabled={sending} className="p-2 text-xs" onClick={()=>void change(pin,'unpin')}>Открепить</button>}
+        </div>)}
+    </div>}
     <div ref={viewport} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" onScroll={event => {
       const pane = event.currentTarget;
       shouldFollow.current = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 72;
@@ -416,6 +454,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
                 {username}
               </strong>}
               <ProfileTag text={message.tag_text} color={message.tag_color} />
+              {message.pinned && <span className="text-xs" title="Закреплено">📌</span>}
               <time className="text-[11px] text-[#A6B0C4]" dateTime={message.created_at}>
                 {new Date(message.created_at).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})}
               </time>
@@ -455,7 +494,7 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
               <span className="block text-xs text-[#A6B0C4]">{downloadId === message.id ? 'Скачивание…' :
                 `Скачать · ${((message.attachment_size ?? 0) / 1024).toFixed(1)} КБ`}</span>
             </button>}
-            <div className="flex flex-wrap items-center gap-1">
+            <div className={'flex flex-wrap items-center gap-1' + (menu===message.id?' echo-pop':'')}>
               {['👍','❤️','😂','🔥','😮','😢'].map(emoji => {
                 const votes = reactions.filter(([symbol]) => symbol === emoji);
                 const selected = votes.some(([, voter]) => voter === accountId);
@@ -465,6 +504,8 @@ export function RoomChat({id, channel, visible, accountId, jump, onNewMessages, 
                   onClick={() => void change(message,'react',emoji)}>{styledEmoji(emoji,emojiStyle)} {votes.length || ''}</button>;
               })}
               {!mine && menu===message.id && message.user_id && <SafetyActions id={message.user_id} name={username} room={id} message={message.id}/>}
+              {menu === message.id && message.can_pin && <button type="button" disabled={sending} className="echo-pop p-1 text-xs"
+                onClick={()=>void change(message,message.pinned?'unpin':'pin')}>{message.pinned?'Открепить':'Закрепить'}</button>}
               {mine && menu === message.id && <>
                 {!message.ai_reply && !message.poll && <button type="button" className="p-1 text-xs" onClick={() => {
                   setEdited(message.body);setEditing(message.id);setMenu(null);

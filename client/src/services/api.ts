@@ -1,8 +1,10 @@
 export type Card = {
+  custom_status?: string;
   name:string; avatar:string|null; color:string|null; frame:string; banner:string|null; bio:string;
   badges:string[]; achievements:string[]; collection:string[];
 };
 export interface PublicProfile {
+  custom_status?: string;
   frame?:string;
   presence?: Presence | 'offline' | null;
   id: string;
@@ -36,12 +38,13 @@ export interface BirthdayStatus {
 }
 
 export type Presence = 'online' | 'away' | 'invisible' | 'dnd';
-export type Social = {id:string; admin:boolean; presence:Presence; unread:[string,string,number][]};
+export type Social = {online_count:number; custom_status:string; id:string; admin:boolean; presence:Presence; unread:[string,string,number][]};
 export type Device = [string,string|null,string,number,boolean];
 export type AdminData = {
   reports:[number,string,string,string,string|null,string,string][];
   events:[string,string,string,string,string|null][];users:[string,string,boolean][]; rooms:[string,string,boolean,boolean,boolean][]};
 export interface RoomMessage {
+  pinned:boolean; can_pin:boolean;
   poll?:string|null;
   votes:string;
   choice:number|null;
@@ -77,6 +80,7 @@ export interface ChannelInvitation {
 }
 
 export interface Friend {
+  custom_status?: string;
   presence?: Presence | 'offline';
   id: string;
   username: string;
@@ -449,8 +453,8 @@ class ApiClient {
     });
   }
 
-  async social(presence?: Presence): Promise<Social> {
-    return (await this.request('/api/v1/social',{method:'POST',body:JSON.stringify({presence})})).json();
+  async social(presence?: Presence, custom_status?:string): Promise<Social> {
+    return (await this.request('/api/v1/social',{method:'POST',body:JSON.stringify({presence,custom_status})})).json();
   }
 
   async administration(): Promise<AdminData> {
@@ -504,8 +508,8 @@ class ApiClient {
       method:'POST',body:JSON.stringify({body,poll})
     });
   }
-  async roomMessages(id: string, before?: number): Promise<RoomMessage[]> {
-    const query = before === undefined ? '' : `?before=${before}`;
+  async roomMessages(id: string, before?: number, pinned=false): Promise<RoomMessage[]> {
+    const query = pinned ? '?pinned=true' : before === undefined ? '' : `?before=${before}`;
     return (await this.request(`/api/v1/rooms/${encodeURIComponent(id)}/messages${query}`)).json();
   }
 

@@ -17,6 +17,7 @@ import { FullscreenButton } from './components/FullscreenButton';
 import { RoomChat } from './components/room/RoomChat';
 import { PanelResizer, usePanelWidth } from './components/room/PanelResizer';
 import { CallIcon } from './components/room/CallIcon';
+import {useAlerts} from './components/Personal';
 import { ChannelNotifications } from './components/room/ChannelNotifications';
 import { ChannelSettings } from './components/room/ChannelSettings';
 import { useCompactLayout } from './hooks/useCompactLayout';
@@ -132,6 +133,7 @@ export function App() {
     return () => {active = false; window.clearInterval(timer);};
   }, [signedIn, accountRevision]);
   const chatOpen = showRoom && (compact ? roomView === 'chat' : chatVisible);
+  useAlerts(social.data,unread,chatOpen ? roomId : undefined,Array.isArray(peer) ? peer[0] : undefined);
   const unreadHere = unread.find(channel => channel.id === roomId)?.unread ?? 0;
   const [jump, setJump] = useState<{id: number; sequence: number} | null>(null);
   const notifications = unread.filter(channel => channel.notifications > 0 &&
@@ -502,6 +504,8 @@ export function App() {
             <button type="button" aria-pressed={settings} onClick={() => setSettings(true)}
               className={'rounded-lg px-3 py-2 text-sm ' + (compact ? 'text-center ' : 'text-left ') + (settings ? 'bg-[#2F2A4D] text-[#E1D9FF]' : 'text-[#A6B0C4]')}>Настройки</button>
             {social.data && <>
+              <span className="flex items-center gap-2 px-3 text-xs opacity-80"><span className="h-2 w-2 rounded-full bg-emerald-400"/>Онлайн · {social.data.online_count}</span>
+              {social.data.custom_status && <span className="max-w-full truncate px-3 text-sm" title={social.data.custom_status}>{social.data.custom_status}</span>}
               <select aria-label="Статус" className="max-w-full rounded-xl bg-[#283247] px-3 py-2 text-sm"
                 value={social.data.presence} onChange={e=>void social.refresh(e.target.value as Presence)}>
                 {(['online','away','dnd','invisible'] as const).map(v=><option key={v} value={v}>{labels[v]}</option>)}
@@ -547,7 +551,7 @@ export function App() {
             {!compact && isTauri() && <VersionFooter />}
             {!isTauri() && (
               <div className={'flex shrink-0 items-center gap-2 text-sm ' + (compact ? 'w-full justify-center' : 'mt-auto flex-col pt-4')}>
-                <a href="https://github.com/3ATOHIPOBAH/ECHO/releases/latest/download/ECHO-x64-setup.exe?build=1.1.0"
+                <a href="https://github.com/3ATOHIPOBAH/ECHO/releases/latest/download/ECHO-x64-setup.exe?build=1.1.1"
                   title="Скачать ECHO для Windows x64 (.exe)"
                   className="flex items-center justify-center gap-2 self-stretch rounded-xl bg-[#6451d6] px-3 py-2.5 font-semibold text-white hover:brightness-110">
                   <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

@@ -1,3 +1,4 @@
+import {CopyName} from './Personal';
 import {resizeProfileImage} from '../services/avatar';
 import {createContext,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {apiClient,type Card,type Friend,type RoomMessage} from '../services/api';
@@ -72,6 +73,8 @@ export function ProfileButton({id,children,className,name}:{id:string;children:R
           {card.avatar?<img alt="" className="h-full w-full object-cover" src={card.avatar}/>:card.name[0]}
         </div>
         <h3 className="break-all text-xl font-bold" style={{color:card.color||undefined}}>{card.name}</h3>
+        <CopyName name={card.name}/>
+        {card.custom_status && <p className="break-words text-sm">{card.custom_status}</p>}
         <Awards card={card}/>
         <p className="whitespace-pre-wrap break-words">{card.bio}</p>
         <ContactActions id={id} name={card.name} close={()=>dialog.current?.close()}/>

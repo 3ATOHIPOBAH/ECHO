@@ -13,6 +13,7 @@ import { CallDiagnostics } from './CallDiagnostics';
 import { DeviceTest } from '../settings/DeviceTest';
 import { Toggle } from '../settings/Toggle';
 import { CallIcon } from './CallIcon';
+import {CallTime,soundVolume} from '../Personal';
 import joinSound from '../../assets/echo-join.wav?url';
 import leaveSound from '../../assets/echo-leave.wav?url';
 import { claimMicrophoneHint } from '../../services/microphonePreferences';
@@ -260,6 +261,7 @@ export function RoomScreen({
     const present = new Set<string>();
     function playSound(url: string) {
       if (!callSoundsRef.current || deafenRef.current) return;
+      sound.volume = soundVolume();
       sound.src = url;
       void sound.play().catch(() => undefined);
     }
@@ -650,6 +652,7 @@ export function RoomScreen({
                   <p className="truncate text-sm font-medium" style={{color: profile.nickname_color ?? undefined}}>
                     {profile.username}{isSelf ? ' · Вы' : ''}
                   </p>
+                  {profile.custom_status && <p className="truncate text-xs opacity-80" title={profile.custom_status}>{profile.custom_status}</p>}
                   <div className="flex flex-wrap gap-1">
                     <DiscoveryBadge text={profile.discovery_badge} />
                     <ProfileTag text={profile.annual_badge} color={profile.annual_badge_color} />
@@ -688,7 +691,7 @@ export function RoomScreen({
           <div className="mx-auto w-full text-center break-words">
             <h2 className="mb-2 text-xl font-bold">{roomName}</h2>
             <p role="status" className="mb-4 text-sm text-[#C3BDD5]">
-              {connectionStatus === 'connected' ? 'Подключено' : connectionStatus === 'connecting' ? 'Подключение…' : 'Нет соединения'}
+              {connectionStatus === 'connected' ? <>Подключено<CallTime key={roomId}/></> : connectionStatus === 'connecting' ? 'Подключение…' : 'Нет соединения'}
             </p>
             {screens.length > 0 && <div className="my-3 flex flex-wrap justify-center gap-2" aria-label="Демонстрации">
               {screens.map(screen => <div key={screen.id} className="echo-share-strip text-sm">

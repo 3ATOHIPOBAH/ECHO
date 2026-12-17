@@ -60,6 +60,17 @@ pub async fn change(
     .await?
     .ok_or(AppError::NotFound)?;
     match a.action.as_str() {
+        "pin" | "unpin" => {
+            if !key.starts_with("dm:") && !admin(&u.id) {
+                let allowed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM rooms WHERE id=? AND owner_id=?)")
+                    .bind(&key).bind(&u.id).fetch_one(&mut *tx).await?;
+                if !allowed { return Err(AppError::Forbidden); }
+            }
+            let changed = sqlx::query(&format!("UPDATE {m} SET pinned=?1 WHERE room_id=?2 AND id=?3 AND deleted=0
+                AND (?1=0 OR pinned=1 OR (SELECT count(*) FROM {m} WHERE room_id=?2 AND pinned=1 AND deleted=0)<20)"))
+                .bind(a.action=="pin").bind(&key).bind(id).execute(&mut *tx).await?;
+            if changed.rows_affected()==0 {return Err(AppError::Validation("Можно закрепить до 20 сообщений".into()));}
+        }
         "vote" => {
             let choice:i64=a.value.parse().map_err(|_|AppError::Forbidden)?;
             let result=sqlx::query(&format!("INSERT INTO poll_votes(scope,message_id,voter,choice)
@@ -169,6 +180,7 @@ pub(super) fn admin(id: &str) -> bool {
 }
 #[derive(Deserialize)]
 pub struct Status {
+    custom_status: Option<String>,
     presence: Option<String>,
 }
 pub async fn status(
@@ -184,13 +196,22 @@ pub async fn status(
         return Err(AppError::Validation("Неизвестный статус".into()));
     }
     sqlx::query("UPDATE users SET presence=coalesce(?,presence), heartbeat=unixepoch() WHERE id=? AND (? IS NOT NULL OR heartbeat<unixepoch()-14)").bind(&a.presence).bind(&u.id).bind(&a.presence).execute(&s.db).await?;
-    let presence: String = sqlx::query_scalar("SELECT presence FROM users WHERE id=?")
+    if let Some(text) = a.custom_status {
+        let text = text.trim();
+        if text.chars().count()>80 || text.chars().any(char::is_control) {
+            return Err(AppError::Validation("Статус до 80 символов в одну строку".into()));
+        }
+        sqlx::query("UPDATE users SET custom_status=? WHERE id=?").bind(text).bind(&u.id).execute(&s.db).await?;
+    }
+    let (presence,custom_status,online_count): (String,String,i64) = sqlx::query_as(
+        "SELECT presence,custom_status,(SELECT count(*) FROM users WHERE is_active=1
+         AND presence!='invisible' AND heartbeat>unixepoch()-45) FROM users WHERE id=?")
         .bind(&u.id)
         .fetch_one(&s.db)
         .await?;
     let unread:Vec<(String,String,i64)>=sqlx::query_as("SELECT m.user_id,p.username,count(*) FROM direct_messages m JOIN users p ON p.id=m.user_id JOIN friendships f ON f.user_low=min(m.user_id,m.recipient) AND f.user_high=max(m.user_id,m.recipient) WHERE m.recipient=? AND seen=0 AND deleted=0 AND f.accepted=1 AND p.is_active=1 GROUP BY m.user_id,p.username").bind(&u.id).fetch_all(&s.db).await?;
     Ok(Json(
-        json!({"id":u.id,"admin":admin(&u.id),"presence":presence,"unread":unread}),
+        json!({"id":u.id,"admin":admin(&u.id),"presence":presence,"online_count":online_count,"custom_status":custom_status,"unread":unread}),
     ))
 }
 pub async fn overview(

@@ -264,7 +264,7 @@ export function WelcomeScreen({ onDirect, directUnread, onRoom, unread, onSessio
             {friends.map(friend => <div key={friend.id} className="flex flex-wrap items-center gap-3 rounded-lg bg-[#1A1D23] p-3">
               <ProfileButton id={friend.id} name={friend.username}><strong style={{color: friend.nickname_color ?? undefined}}><DiscoveryBadge text={friend.discovery_badge} /> <ProfileTag text={friend.annual_badge} color={friend.annual_badge_color} />{" "}{friend.username}</strong></ProfileButton>
               <ProfileTag text={friend.tag_text} color={friend.tag_color} />
-              <span className="text-sm text-[#A0A4A8]">{friend.status === 'friend' ? labels[friend.presence ?? 'offline'] : friend.status === 'incoming' ? 'Входящая заявка' : 'Заявка отправлена'}</span>
+              <span className="text-sm text-[#A0A4A8]">{friend.status === 'friend' ? friend.custom_status || labels[friend.presence ?? 'offline'] : friend.status === 'incoming' ? 'Входящая заявка' : 'Заявка отправлена'}</span>
               {friend.status === 'friend' && onDirect && <button type="button" className="rounded-xl bg-violet-500/25 px-3 py-2 text-sm"
                 onClick={()=>onDirect(friend.id,friend.username)}>Написать {directUnread?.find(([id])=>id===friend.id)?.[2] || ''}</button>}
               <SafetyActions id={friend.id} name={friend.username}/>

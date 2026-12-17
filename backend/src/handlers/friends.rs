@@ -5,6 +5,7 @@ use crate::{error::AppError, middleware::AuthUser, state::AppState};
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Friend {
+    custom_status: String,
     id: String,
     username: String,
     nickname_color: Option<String>,
@@ -28,6 +29,7 @@ pub async fn list(State(state): State<Arc<AppState>>, user: AuthUser) -> Result<
             (SELECT label FROM discovery_badges WHERE user_id = u.id) AS discovery_badge,
             (SELECT label FROM annual_badges WHERE user_id = u.id) AS annual_badge,
             (SELECT color FROM annual_badge_palette WHERE slot = 1) AS annual_badge_color,
+            CASE WHEN f.accepted THEN u.custom_status ELSE '' END AS custom_status,
             CASE WHEN f.accepted AND u.heartbeat > unixepoch()-45 AND u.presence!='invisible' THEN u.presence ELSE 'offline' END AS presence,
             CASE WHEN f.accepted THEN 'friend'
                  WHEN f.requested_by = ?1 THEN 'outgoing' ELSE 'incoming' END AS status

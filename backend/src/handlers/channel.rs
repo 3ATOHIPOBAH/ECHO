@@ -7,11 +7,14 @@ use crate::{error::AppError, middleware::AuthUser, state::AppState};
 
 #[derive(Deserialize)]
 pub struct History {
+    pinned: Option<bool>,
     before: Option<i64>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Message {
+    pinned: bool,
+    can_pin: bool,
     deleted: bool,
     edited: bool,
     reactions: String,
@@ -67,7 +70,10 @@ pub async fn history(
 ) -> Result<Json<Vec<Message>>, AppError> {
     let room = super::social::scope(&state.db, &room, &user.id).await?;
     let (messages_table,files_table) = super::social::tables(&room);
-    let query_sql = "SELECT m.deleted,m.edited,m.poll,
+    let can_pin = room.starts_with("dm:") || super::social::admin(&user.id) ||
+        sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM rooms WHERE id=? AND owner_id=?)")
+            .bind(&room).bind(&user.id).fetch_one(&state.db).await?;
+    let query_sql = "SELECT m.pinned,?4 AS can_pin,m.deleted,m.edited,m.poll,
                 (SELECT json_group_array(choice) FROM poll_votes WHERE scope=m.room_id AND message_id=m.id) AS votes,
                 (SELECT choice FROM poll_votes WHERE scope=m.room_id AND message_id=m.id AND voter=?3) AS choice,
                 (SELECT json_group_array(json_array(emoji,user_id)) FROM chat_reactions c
@@ -85,10 +91,11 @@ pub async fn history(
          LEFT JOIN room_messages original ON original.id = m.reply_to AND original.room_id = m.room_id AND original.deleted=0 AND NOT EXISTS(SELECT 1 FROM blocks WHERE owner=?3 AND target=original.user_id)
          LEFT JOIN users author ON author.id = original.user_id
          LEFT JOIN room_attachments file ON file.message_id = original.id
-         WHERE m.room_id = ?1 AND m.id < ?2 AND NOT EXISTS(SELECT 1 FROM blocks WHERE owner=?3 AND target=m.user_id)
+         WHERE m.room_id = ?1 AND m.id < ?2 /*pins*/ AND NOT EXISTS(SELECT 1 FROM blocks WHERE owner=?3 AND target=m.user_id)
          ORDER BY m.id DESC LIMIT 50"
+        .replace("/*pins*/", if query.pinned.unwrap_or(false) {"AND m.pinned=1 AND m.deleted=0"} else {""})
         .replace("room_messages", messages_table).replace("room_attachments",files_table);
-    let mut messages = sqlx::query_as::<_, Message>(&query_sql).bind(room).bind(query.before.unwrap_or(i64::MAX)).bind(&user.id).fetch_all(&state.db).await?;
+    let mut messages = sqlx::query_as::<_, Message>(&query_sql).bind(room).bind(query.before.unwrap_or(i64::MAX)).bind(&user.id).bind(can_pin).fetch_all(&state.db).await?;
     messages.reverse();
     Ok(Json(messages))
 }
