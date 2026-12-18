@@ -185,7 +185,7 @@ export class ApiError extends Error {
 
 class ApiClient {
   private token: string | null = null;
-  private activeAccount: string | null = null;
+  private activeProfile: PublicProfile | null = null;
   private restoring: Promise<void> | null = null;
 
   isSignedIn() {
@@ -195,11 +195,15 @@ class ApiClient {
   clearToken() {
     setResumeAccount(serverAddress(), null);
     this.token = null;
-    this.activeAccount = null;
+    this.activeProfile = null;
   }
 
   getActiveAccount() {
-    return this.activeAccount;
+    return this.activeProfile?.id ?? null;
+  }
+
+  getActiveProfile() {
+    return this.activeProfile;
   }
 
   savedAccounts(): SavedAccount[] {
@@ -266,7 +270,7 @@ class ApiClient {
 
     if (response.status === 401 && token && token === this.token && origin === serverAddress()) {
       this.token = null;
-      this.activeAccount = null;
+      this.activeProfile = null;
       window.dispatchEvent(new Event('echo-session-ended'));
     }
     if (!response.ok) {
@@ -325,16 +329,12 @@ class ApiClient {
       body: JSON.stringify({ email, password, device_id }),
     }, null, origin);
     const {access_token, refresh_token} = await response.json();
-    let accountId: string | null = null;
-    if (remember) {
-      const {user} = await this.accountProfile(access_token, origin);
-      rememberSession(origin, user, refresh_token);
-      accountId = user.id;
-    }
+    const {user} = await this.accountProfile(access_token, origin);
     if (origin !== serverAddress()) throw new Error('Адрес сервера изменился. Войдите ещё раз.');
+    if (remember) rememberSession(origin, user, refresh_token);
     this.token = access_token;
-    this.activeAccount = accountId;
-    setResumeAccount(origin, accountId);
+    this.activeProfile = user;
+    setResumeAccount(origin, remember ? user.id : null);
   }
 
   async switchAccount(id: string) {
@@ -362,7 +362,7 @@ class ApiClient {
     if (origin !== serverAddress()) throw new Error('Адрес сервера изменился. Выберите аккаунт ещё раз.');
     rememberSession(origin, user, session.refreshToken);
     this.token = token;
-    this.activeAccount = id;
+    this.activeProfile = user;
     setResumeAccount(origin, id);
   }
 
@@ -389,6 +389,7 @@ class ApiClient {
       method: 'POST', body: JSON.stringify({ username, avatar, nickname_color: nicknameColor ?? '', tag_text: tagText, tag_color: tagColor }),
     }, this.token, origin)).json();
     const sessions = readSavedSessions(origin);
+    if (this.activeProfile?.id === result.user.id && origin === serverAddress()) this.activeProfile = result.user;
     const saved = sessions.find(session => session.id === result.user.id);
     if (saved) {
       try { rememberSession(origin, result.user, saved.refreshToken); }

@@ -12,9 +12,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/3ATOHIPOBAH/ECHO/releases/tag/v1.1.2"><img alt="ECHO 1.1.2" src="https://img.shields.io/badge/ECHO-1.1.2-725AE8?style=flat-square"></a>
+  <a href="https://github.com/3ATOHIPOBAH/ECHO/releases/tag/v1.1.3"><img alt="ECHO 1.1.3" src="https://img.shields.io/badge/ECHO-1.1.3-725AE8?style=flat-square"></a>
   <a href="https://github.com/3ATOHIPOBAH/ECHO/actions/workflows/backend.yml"><img alt="Сборка сервера" src="https://github.com/3ATOHIPOBAH/ECHO/actions/workflows/backend.yml/badge.svg"></a>
 </p>
+
+## Новое в 1.1.3
+
+При входе без сохранения аккаунта откройте «Мой профиль» в боковом меню. Светлая тема переключается нажатием на ползунок или подпись. На телефонах кнопки статуса переносятся на следующую строку.
+
+В политике конфиденциальности уточнили, какие данные получает IO Intelligence при использовании `/ai`.
 
 ## Новое в 1.1.2
 

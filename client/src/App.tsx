@@ -268,6 +268,7 @@ export function App() {
     } finally { setSwitchingAccount(false); }
   }
 
+  const currentProfile = signedIn ? apiClient.getActiveProfile() : null;
   const preferenceId=social.data?.id || accountId || apiClient.getActiveAccount() || 'guest';
   const {values}=usePreferences(preferenceId);
   useEffect(()=>{
@@ -521,6 +522,12 @@ export function App() {
                 apiClient.clearToken();
                 resetAccountView();
               }}>Сменить аккаунт</button>}
+            {currentProfile && !savedAccounts.some(item => item.id === currentProfile.id) &&
+              <button type="button" className="flex min-w-0 items-center gap-2 rounded-lg bg-[#192334] p-2 text-sm hover:bg-[#383056]"
+                title="Открыть свой профиль" onClick={() => setSettings(true)}>
+                {currentProfile.avatar && <img src={currentProfile.avatar} alt="" className="h-8 w-8 shrink-0 rounded-full object-cover" />}
+                <span className="truncate">Мой профиль · {currentProfile.username}</span>
+              </button>}
             {savedAccounts.length > 0 && <section aria-label="Сохранённые аккаунты"
               className={'min-w-0 border-t border-[#323a51] pt-2 ' + (compact ? 'w-full' : '')}>
               <h2 className="px-2 text-xs font-medium text-[#A6B0C4]">Сохранённые аккаунты</h2>
@@ -551,7 +558,7 @@ export function App() {
             {!compact && isTauri() && <VersionFooter />}
             {!isTauri() && (
               <div className={'flex shrink-0 items-center gap-2 text-sm ' + (compact ? 'w-full justify-center' : 'mt-auto flex-col pt-4')}>
-                <a href="https://github.com/3ATOHIPOBAH/ECHO/releases/latest/download/ECHO-x64-setup.exe?build=1.1.2"
+                <a href="https://github.com/3ATOHIPOBAH/ECHO/releases/latest/download/ECHO-x64-setup.exe?build=1.1.3"
                   title="Скачать ECHO для Windows x64 (.exe)"
                   className="flex items-center justify-center gap-2 self-stretch rounded-xl bg-[#6451d6] px-3 py-2.5 font-semibold text-white hover:brightness-110">
                   <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -568,7 +575,7 @@ export function App() {
             <div className="flex-1">
             {notice && <p role="status" className="px-4 pt-3 text-sm text-[#C8BFED]">{notice}</p>}
             {settings ? <div className="echo-settings-scene flex min-h-full flex-col items-center gap-4 p-4 sm:p-8">
-              <AccountSettings onProfileSaved={refreshSavedAccounts} /><SettingsScreen id={preferenceId} light={light} onThemeChange={setLight} />
+              {signedIn && <AccountSettings key={currentProfile?.id} onProfileSaved={refreshSavedAccounts} />}<SettingsScreen id={preferenceId} light={light} onThemeChange={setLight} />
               <button type="button" className="m-4 rounded-lg bg-[#283247] px-3 py-2" onClick={() => setTestDevices(true)}>Проверка устройств</button>
             </div> : <WelcomeScreen key={accountRevision} onDirect={social.data ? (id,name)=>setPeer([id,name]) : undefined} directUnread={social.data?.unread} unread={unread} onSessionChange={onSessionChange}
               switchingAccount={switchingAccount} onBusyChange={setWelcomeBusy}

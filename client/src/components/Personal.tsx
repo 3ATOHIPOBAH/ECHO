@@ -50,7 +50,7 @@ export function PersonalSettings() {
     }}>
       <label>Мой статус<input className="mt-1 w-full rounded-xl bg-black/20 p-2" disabled={!ready} value={text}
         placeholder="🎧 Слушаю музыку" onChange={e=>{setText(Array.from(e.target.value).slice(0,80).join(''));setFeedback('');}}/></label>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {['🎮','🎧','🌙','💻','☕'].map(emoji=><button type="button" key={emoji} disabled={!ready || Array.from(text).length>=80}
           onClick={()=>{setText(text+emoji);setFeedback('');}}>{emoji}</button>)}
         <button type="button" className="ml-auto" disabled={!ready} onClick={()=>{setText('');setFeedback('');}}>Очистить</button>
