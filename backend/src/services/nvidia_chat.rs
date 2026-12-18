@@ -60,7 +60,7 @@ impl NvidiaChat {
             .default_headers(headers)
             .user_agent("ECHO/1.1.2")
             .http1_only()
-            .timeout(Duration::from_secs(18))
+            .timeout(Duration::from_secs(if model == IO_MODEL { 40 } else { 18 }))
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
         Ok(Some(Self { endpoint, model, client, slots: Semaphore::new(2) }))
@@ -101,7 +101,7 @@ fn completion_request(prompt: &str, model: &str) -> serde_json::Value {
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": prompt}
         ],
-        "max_tokens": 144,
+        "max_tokens": if model == IO_MODEL { 512 } else { 144 },
         "stream": false,
         "chat_template_kwargs": {"enable_thinking": false}
     })
@@ -126,7 +126,8 @@ mod tests {
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0]["role"], "system");
         assert_eq!(messages[1], json!({"role": "user", "content": "Как дела?"}));
-        assert_eq!(request["max_tokens"], 144);
+        assert_eq!(request["max_tokens"], 512);
+        assert_eq!(completion_request("test", NVIDIA_MODEL)["max_tokens"], 144);
         assert_eq!(request["chat_template_kwargs"]["enable_thinking"], false);
     }
 }
