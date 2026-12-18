@@ -1,9 +1,6 @@
 name: Publish ECHO 1.0.2 for Windows
 
 on:
-  push:
-    branches: [main]
-    paths: [.github/workflows/release-windows-1.0.2.yml]
   workflow_dispatch:
 
 permissions:
