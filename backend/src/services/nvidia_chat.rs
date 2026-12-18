@@ -59,6 +59,7 @@ impl NvidiaChat {
         let client = reqwest::Client::builder()
             .default_headers(headers)
             .user_agent("ECHO/1.1.2")
+            .http1_only()
             .timeout(Duration::from_secs(18))
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
@@ -72,10 +73,12 @@ impl NvidiaChat {
     pub async fn reply(&self, prompt: &str) -> Result<String, AppError> {
         let response = self.client.post(self.endpoint)
             .json(&completion_request(prompt, self.model))
-            .send().await.map_err(|_| AppError::AiUnavailable)?;
+            .send().await.map_err(|error| { tracing::warn!(timeout = error.is_timeout(), connect = error.is_connect(), "AI transport failed"); AppError::AiUnavailable })?;
+        tracing::debug!(status = %response.status(), "AI provider response");
         if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
             return Err(AppError::AiBusy);
         }
+        if !response.status().is_success() { tracing::warn!(status = %response.status(), "AI provider rejected request"); }
         let completion: Completion = response.error_for_status()
             .map_err(|_| AppError::AiUnavailable)?
             .json().await.map_err(|_| AppError::AiUnavailable)?;
