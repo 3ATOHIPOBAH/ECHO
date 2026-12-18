@@ -58,6 +58,7 @@ impl NvidiaChat {
         headers.insert(AUTHORIZATION, authorization);
         let client = reqwest::Client::builder()
             .default_headers(headers)
+            .user_agent("ECHO/1.1.2")
             .timeout(Duration::from_secs(18))
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
