@@ -7,11 +7,16 @@ use tokio::sync::Semaphore;
 
 use crate::error::AppError;
 
-const ENDPOINT: &str = "https://integrate.api.nvidia.com/v1/chat/completions";
-const MODEL: &str = "nvidia/nemotron-3.5-super-vl-120b-a12b";
+const NVIDIA_ENDPOINT: &str = "https://integrate.api.nvidia.com/v1/chat/completions";
+const NVIDIA_MODEL: &str = "nvidia/nemotron-3.5-super-vl-120b-a12b";
 const SYSTEM_PROMPT: &str = "Ты ECHO AI, бот в чате друзей. Отвечай на языке собеседника и на «ты».     Обычно хватит одного-трёх коротких предложений без вступлений и подытоживаний.     Шути, когда уместно, и можешь слегка подколоть по-дружески без оскорблений.     Если не знаешь ответ, скажи прямо. Подробности давай по просьбе, в пределах короткого сообщения.";
 
+const IO_ENDPOINT: &str = "https://api.intelligence.io.solutions/api/v1/chat/completions";
+const IO_MODEL: &str = "nvidia/nemotron-3.5-super-vl";
+
 pub struct NvidiaChat {
+    endpoint: &'static str,
+    model: &'static str,
     client: reqwest::Client,
     slots: Semaphore,
 }
@@ -33,13 +38,21 @@ struct Reply {
 
 impl NvidiaChat {
     pub fn from_env() -> Result<Option<Self>, Box<dyn std::error::Error>> {
-        let key = std::env::var("NVIDIA_API_KEY").ok().or_else(read_local_key);
+        let (endpoint, model, key) = match std::env::var("ECHO_AI_PROVIDER").as_deref() {
+            Ok("io") => (IO_ENDPOINT, IO_MODEL, Some(std::env::var("IO_INTELLIGENCE_API_KEY")?)),
+            Ok("nvidia") | Err(std::env::VarError::NotPresent) => (
+                NVIDIA_ENDPOINT,
+                NVIDIA_MODEL,
+                std::env::var("NVIDIA_API_KEY").ok().or_else(read_local_key),
+            ),
+            _ => return Err("Unsupported ECHO_AI_PROVIDER".into()),
+        };
         let Some(key) = key.as_deref().map(str::trim).filter(|key| !key.is_empty()) else {
             return Ok(None);
         };
 
         let mut authorization = HeaderValue::from_str(&format!("Bearer {key}"))
-            .map_err(|_| "NVIDIA_API_KEY contains invalid characters")?;
+            .map_err(|_| "AI key contains invalid characters")?;
         authorization.set_sensitive(true);
         let mut headers = HeaderMap::new();
         headers.insert(AUTHORIZATION, authorization);
@@ -48,7 +61,7 @@ impl NvidiaChat {
             .timeout(Duration::from_secs(18))
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
-        Ok(Some(Self { client, slots: Semaphore::new(2) }))
+        Ok(Some(Self { endpoint, model, client, slots: Semaphore::new(2) }))
     }
 
     pub fn acquire(&self) -> Result<tokio::sync::SemaphorePermit<'_>, AppError> {
@@ -56,8 +69,8 @@ impl NvidiaChat {
     }
 
     pub async fn reply(&self, prompt: &str) -> Result<String, AppError> {
-        let response = self.client.post(ENDPOINT)
-            .json(&completion_request(prompt))
+        let response = self.client.post(self.endpoint)
+            .json(&completion_request(prompt, self.model))
             .send().await.map_err(|_| AppError::AiUnavailable)?;
         if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
             return Err(AppError::AiBusy);
@@ -77,9 +90,9 @@ impl NvidiaChat {
     }
 }
 
-fn completion_request(prompt: &str) -> serde_json::Value {
+fn completion_request(prompt: &str, model: &str) -> serde_json::Value {
     json!({
-        "model": MODEL,
+        "model": model,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": prompt}
@@ -103,7 +116,8 @@ mod tests {
 
     #[test]
     fn sends_only_the_command_text_and_uses_a_short_response_budget() {
-        let request = completion_request("Как дела?");
+        let request = completion_request("Как дела?", IO_MODEL);
+        assert_eq!(request["model"], IO_MODEL);
         let messages = request["messages"].as_array().unwrap();
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0]["role"], "system");

@@ -16,7 +16,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      VITE_API_URL: https://185.230.53.62
+      VITE_API_URL: https://3cho.ru
     steps:
       - uses: actions/checkout@v6
         with:
@@ -73,7 +73,7 @@ jobs:
           - Фото открываются прямо в чате и увеличиваются по нажатию.
           - В профиле можно выбрать, включать ли микрофон при входе в звонок. При первом ручном переключении появляется подсказка.
 
-          [Открыть ECHO в браузере](https://185.230.53.62/)
+          [Открыть ECHO в браузере](https://3cho.ru/)
           NOTES
           printf '\nSHA-256 установщика `%s`.\n' "$(sha256sum ECHO-x64-setup.exe | cut -d ' ' -f 1)" >> notes.md
           gh release create v1.0.2 ECHO-x64-setup.exe --verify-tag --title 'ECHO 1.0.2' --notes-file notes.md --latest

@@ -16,7 +16,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      VITE_API_URL: https://185.230.53.62
+      VITE_API_URL: https://3cho.ru
     steps:
       - uses: actions/checkout@v6
         with:
@@ -71,7 +71,7 @@ jobs:
           - В день рождения при входе открывается поздравление.
           - Звуки входа и выхода участников голосового звонка с переключателем в настройках.
 
-          [Открыть ECHO в браузере](https://185.230.53.62/)
+          [Открыть ECHO в браузере](https://3cho.ru/)
           NOTES
           printf '\nSHA-256 установщика `%s`.\n' "$(sha256sum ECHO-x64-setup.exe | cut -d ' ' -f 1)" >> notes.md
           gh release create v1.0.4 ECHO-x64-setup.exe --verify-tag --title 'ECHO 1.0.4' --notes-file notes.md --latest

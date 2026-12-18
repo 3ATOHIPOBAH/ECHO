@@ -544,7 +544,7 @@ export function RoomChat({directName, onCloseDirect, id, channel, visible, accou
       <button type="button" disabled={sending} onClick={() => setFile(null)}>Убрать файл</button>
     </div>}
     {askingAi && <p className="px-3 py-1 text-xs text-[#A6B0C4]">
-      {sending ? 'ECHO AI отвечает…' : 'Текст после /ai отправляется в NVIDIA. Ответ увидят участники комнаты.'}
+      {sending ? 'ECHO AI отвечает…' : 'Текст после /ai отправляется в IO Intelligence (модель NVIDIA Nemotron). Ответ увидят участники комнаты.'}
     </p>}
     <form className="flex gap-2 border-t border-[#2B3344] p-3" onSubmit={event => void send(event)}>
       <label className="echo-file-button flex cursor-pointer items-center justify-center rounded-lg bg-[#283247] px-3 py-2" title="Прикрепить файл до 5 МБ">
