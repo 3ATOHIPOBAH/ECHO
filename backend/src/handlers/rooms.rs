@@ -292,7 +292,7 @@ fn livekit_access(room_id: &str, user_id: &str) -> Result<serde_json::Value, App
         "exp": now + 300,
         "video": {
             "room": room_id, "roomJoin": true,
-            "canPublish": true, "canSubscribe": true, "canPublishData": false
+            "canPublish": true, "canSubscribe": true, "canPublishData": true
         }
     });
     let token = jsonwebtoken::encode(

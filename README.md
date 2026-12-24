@@ -12,9 +12,20 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/3ATOHIPOBAH/ECHO/releases/tag/v1.1.3"><img alt="ECHO 1.1.3" src="https://img.shields.io/badge/ECHO-1.1.3-725AE8?style=flat-square"></a>
+  <a href="https://github.com/3ATOHIPOBAH/ECHO/releases/tag/v1.1.4"><img alt="ECHO 1.1.4" src="https://img.shields.io/badge/ECHO-1.1.4-725AE8?style=flat-square"></a>
   <a href="https://github.com/3ATOHIPOBAH/ECHO/actions/workflows/backend.yml"><img alt="Сборка сервера" src="https://github.com/3ATOHIPOBAH/ECHO/actions/workflows/backend.yml/badge.svg"></a>
 </p>
+
+> [!IMPORTANT]
+> Скоро ECHO переедет на новые серверы. Мы также готовим обновление дизайна. Во время технических работ возможны перебои со входом, звонками и чатом.
+>
+> Если что-то не работает, напишите на [support@3cho.ru](mailto:support@3cho.ru) или в Telegram [@ECHO_E3](https://t.me/ECHO_E3). Укажите время сбоя и устройство. Пароли и коды подтверждения не присылайте.
+
+## Новое в 1.1.4
+
+- В настройках звонка выберите «Голос · RNNoise». Фильтр обрабатывает звук микрофона на вашем устройстве.
+- В меню «Музыка и звуки» можно вставить прямую HTTPS-ссылку на свою запись или свободное аудио. Источник должен разрешать CORS. Ссылки на страницы стримингов не поддерживаются.
+- Откройте «Игры» в звонке и пригласите участника в шашки, крестики-нолики или мини-гольф. Можно играть вдвоём на одном экране. Для игры по сети обновите оба клиента.
 
 ## Новое в 1.1.3
 

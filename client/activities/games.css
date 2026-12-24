@@ -1,0 +1,21 @@
+#root dialog.games,#root .game-invite {--solid:#171d2c;--ice:#f6f7ff;--edge:#464967;--mist:#252e44;--flare:#b3a5ff}
+#root .echo-light dialog.games,#root .echo-light .game-invite {--solid:#fff;--ice:#191931;--edge:#cacbe1;--mist:#f0edff;--flare:#6249c7}
+#root dialog.games {margin:auto;width:min(94vw,440px);padding:20px;max-height:90dvh;overflow:auto;background:var(--solid);color:var(--ice);text-align:left;font-size:14px}
+.games::backdrop {background:#050811aa}
+.games header {display:flex;align-items:center;justify-content:space-between;font-size:16px}
+.games>*+* {margin-top:14px}
+#root .games button,#root .games select,#root .game-invite {color:var(--ice);background:var(--mist);border:1px solid var(--edge);border-radius:9px;padding:8px;font-size:14px}
+.games select,.game-choice {display:block;width:100%;margin-top:8px;text-align:left}
+.games b {display:inline-block;width:64px;color:var(--flare);font-size:21px;text-align:center}
+.games .board {display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.games .check {grid-template-columns:repeat(8,1fr);gap:0}
+#root .games .board button {aspect-ratio:1;width:100%;display:grid;place-items:center;min-width:0;min-height:0;padding:0;font:600 clamp(20px,5vw,36px) sans-serif;opacity:1;color:var(--flare)}
+#root .games .check button {border-radius:0;background:#b8cacf;border:0}
+#root .games .check button[data-dark="1"] {background:#3a5368}
+#root .games .board button[data-pick=true],#root .games button:not(:disabled):hover {box-shadow:inset 0 0 0 2px var(--flare)}
+.games [data-to=true]::after {content:"";width:30%;height:30%;background:#79ffd7;border-radius:50%}
+.games .check span {display:grid;place-items:center;width:76%;height:76%;border-radius:50%;box-shadow:inset 0 0 0 3px #ffffff42;font-size:18px}
+.white-piece {background:#ffefd2;color:#333}
+.black-piece {background:#111822;color:white}
+.green {width:100%;display:block;cursor:crosshair;border-radius:12px}
+#root .game-invite {position:fixed;bottom:100px;right:15px;z-index:60;background:var(--solid);border-color:var(--flare)}

@@ -1,10 +1,12 @@
+import {Games} from '../../../activities/Games';
+import {microphone,noiseMode,voiceAvailable,VoiceFilter,type NoiseMode} from '../../../activities/noise';
 import {SoundDesk} from './SoundDesk';
 import {ProfileButton} from '../Community';
 import {SafetyActions} from '../Safety';
 import { useCallAudio } from '../../hooks/useCallAudio';
 import { DiscoveryBadge, ProfileTag } from '../ProfileTag';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { microphoneDefaults, LiveKitService, LiveKitConfig, LiveKitEvents } from '../../services/livekit';
+import { LiveKitService, LiveKitConfig, LiveKitEvents } from '../../services/livekit';
 import { apiClient, serverAddress, type PublicProfile, type RoomConnection } from '../../services/api';
 import { Room, Track, TrackEvent, VideoQuality } from 'livekit-client';
 import {usePreferences,shortcutMatches} from '../../hooks/preferences';
@@ -84,7 +86,7 @@ export function RoomScreen({
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [mic, setMic] = useState(false);
-  const [noise, setNoise] = useState(() => microphoneDefaults().noiseSuppression);
+  const [noise, setNoise] = useState(noiseMode);
   const noiseSupported = !!navigator.mediaDevices?.getSupportedConstraints?.().noiseSuppression;
   const [noisePending, setNoisePending] = useState(false);
   const [micHint, setMicHint] = useState(false);
@@ -232,7 +234,7 @@ export function RoomScreen({
     const service = serviceRef.current;
     micQueue.current = micQueue.current.catch(() => undefined).then(async () => {
       if (serviceRef.current !== service) return;
-      await local.setMicrophoneEnabled(desiredMic.current);
+      await microphone(local,desiredMic.current);
       if (active) setMic(local.isMicrophoneEnabled);
     }).catch(() => { if (active) setMediaError('Не удалось переключить микрофон'); });
     return () => {active = false;};
@@ -363,7 +365,7 @@ export function RoomScreen({
     micQueue.current = connected.then(async () => {
       const local = service.getLocalParticipant();
       if (!mounted || !startWithMicrophone || pttRef.current || !local || service.getRoom()?.state !== 'connected') return;
-      await local.setMicrophoneEnabled(true);
+      await microphone(local,true);
       if (mounted) setMic(local.isMicrophoneEnabled);
     }).catch(() => {
       if (mounted) setMediaError('Не удалось включить микрофон при входе в звонок.');
@@ -395,28 +397,23 @@ export function RoomScreen({
     return room;
   }
 
-  async function changeNoise(enabled: boolean) {
-    const room = getRoom();
+  async function changeNoise(mode:NoiseMode) {
+    const room=getRoom();
     setNoisePending(true);
-    const update = micQueue.current.catch(() => undefined).then(async () => {
-      if (serviceRef.current?.getRoom() !== room) return;
-      const track = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.audioTrack;
-      if (track && track.mediaStreamTrack.readyState === 'live') {
-        // Chromium can accept applyConstraints without changing the audio processor.
-        const deviceId = track.mediaStreamTrack.getSettings().deviceId;
-        await track.restartTrack({
-          ...room.options.audioCaptureDefaults,
-          ...(deviceId ? {deviceId: {exact: deviceId}} : {}),
-          noiseSuppression: enabled,
-        });
-        const actual = track.mediaStreamTrack.getSettings().noiseSuppression;
-        if (actual !== undefined && actual !== enabled) {
-          throw new Error('Устройство не позволило изменить шумоподавление');
-        }
+    const update=micQueue.current.catch(()=>undefined).then(async()=>{
+      if(serviceRef.current?.getRoom()!==room)return;
+      const track=room.localParticipant.getTrackPublication(Track.Source.Microphone)?.audioTrack;
+      async function apply(next:NoiseMode){
+        if(!track)return;
+        if(track.getProcessor())await track.stopProcessor();
+        await track.restartTrack({...room.options.audioCaptureDefaults,noiseSuppression:next==='browser',echoCancellation:true});
+        if(next==='voice')await track.setProcessor(new VoiceFilter());
       }
-      room.options.audioCaptureDefaults = {...room.options.audioCaptureDefaults, noiseSuppression: enabled};
-      localStorage.setItem('echo.noiseSuppression', String(enabled));
-      setNoise(enabled);
+      try{await apply(mode)}catch(error){await apply(noise);throw error}
+      room.options.audioCaptureDefaults={...room.options.audioCaptureDefaults,noiseSuppression:mode==='browser'};
+      localStorage.setItem('echo.noiseSuppression',String(mode==='browser'));
+      localStorage.setItem('echo.noiseMode',mode);
+      setNoise(mode);
     });
     micQueue.current = update;
     try { await update; } finally { setNoisePending(false); }
@@ -462,7 +459,7 @@ export function RoomScreen({
       const service = serviceRef.current;
       const toggle = micQueue.current.catch(() => undefined).then(async () => {
         if (pttRef.current || serviceRef.current !== service) return;
-        await local.setMicrophoneEnabled(!local.isMicrophoneEnabled);
+        await microphone(local,!local.isMicrophoneEnabled);
         if (serviceRef.current === service) setMic(local.isMicrophoneEnabled);
       });
       micQueue.current = toggle;
@@ -771,7 +768,7 @@ export function RoomScreen({
               <CallIcon name="screen" />
             </button>}
             {connectionStatus==='connected' && serviceRef.current?.getRoom() && accountId &&
-              <SoundDesk key={accountId+callAttempt} room={getRoom()} id={accountId}/>}
+              <><Games room={getRoom()} names={profiles}/><SoundDesk key={accountId+callAttempt} room={getRoom()} id={accountId}/></>}
             <button type="button" className="echo-call-control" aria-label="Настройки звонка" title="Настройки звонка"
               onClick={() => {setSettingsOpen(true); settingsDialog.current?.showModal();}}><CallIcon name="settings" /></button>
             <button type="button" className="echo-call-control echo-call-end" aria-label="Выйти из звонка" title="Выйти из звонка"
@@ -799,9 +796,15 @@ export function RoomScreen({
             settingsDialog.current?.close();
             setTestDevices(true);
           }}>Проверка устройств</button>
-          <Toggle label={noiseSupported ? 'Шумоподавление микрофона' : 'Шумоподавление недоступно'}
-            checked={noiseSupported && noise} disabled={!noiseSupported || noisePending || connectionStatus !== 'connected'}
-            onChange={event => void mediaAction(() => changeNoise(event.target.checked))} />
+          <label className="block">Шумоподавление
+            <select aria-label="Шумоподавление" className="block w-full rounded-lg bg-slate-800 p-2" value={noise}
+              disabled={noisePending||connectionStatus!=='connected'}
+              onChange={event=>{const mode=event.target.value as NoiseMode;void mediaAction(()=>changeNoise(mode))}}>
+              <option value="off">Выключено</option>
+              <option value="browser" disabled={!noiseSupported}>Стандартное</option>
+              <option value="voice" disabled={!voiceAvailable()}>Голос · RNNoise</option>
+            </select>
+          </label>
           {displayCaptureAvailable && <Toggle label="Звук демонстрации" checked={isScreenSharing ? publishedAudio : shareAudio} disabled={sharePending}
               onChange={event => void mediaAction(() => toggleShareAudio(event.target.checked))} />}
           <Toggle label="Звуки входа и выхода участников" checked={callSounds} onChange={event => {

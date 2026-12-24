@@ -1,3 +1,4 @@
+import {LinkSource} from '../../../activities/LinkSource';
 import {useEffect,useRef,useState} from 'react';
 import {Track,type Room} from 'livekit-client';
 import {serverAddress} from '../../services/api';
@@ -109,6 +110,15 @@ export function SoundDesk({room,id}:{room:Room;id:string}){
     <button type="button" className="echo-call-control" aria-label="Музыка и звуки" title="Музыка и звуки" aria-pressed={playing} onClick={()=>dialog.current?.showModal()}>♫</button>
     <dialog ref={dialog} className="echo-glass-settings m-auto max-h-[85dvh] w-[min(94vw,28rem)] space-y-4 overflow-auto rounded-3xl bg-slate-900 p-5 text-left text-sm text-white backdrop:bg-black/60">
       <div className="flex items-center justify-between"><h3 className="font-bold">Музыка в звонке</h3><button onClick={()=>dialog.current?.close()}>Закрыть</button></div>
+      <LinkSource select={link=>{
+        const player=audio.current!;
+        player.pause();
+        URL.revokeObjectURL(url.current);
+        url.current='';
+        player.src=link.href;
+        setSong(link.hostname+' / '+link.pathname.split('/').pop());
+        setError('');
+      }}/>
       <input type="file" accept="audio/*" aria-label="Выбрать музыку" onChange={e=>{
         const file=e.target.files?.[0];
         if(!file)return;
@@ -119,7 +129,7 @@ export function SoundDesk({room,id}:{room:Room;id:string}){
         setSong(file.name);
         e.target.value='';
       }}/>
-      <audio ref={audio} onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} onError={()=>setError('Формат файла не поддерживается')}/>
+      <audio crossOrigin="anonymous" preload="none" ref={audio} onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} onError={()=>setError('Проверьте доступность аудио, формат и разрешение CORS')}/>
       {song && <p className="truncate">{song}</p>}
       <div className="flex flex-wrap gap-2">
         <button disabled={!song} onClick={()=>playing?audio.current?.pause():void start()}>{playing?'Пауза':'Играть для всех'}</button>
