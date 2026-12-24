@@ -92,9 +92,9 @@
   background-image:
     linear-gradient(90deg, #0d1222d9, #10132533 57%, #0e122680),
     linear-gradient(180deg, #0c101c88, transparent 38%, #0b101e66),
-    url('./echo-wave.jpg');
-  background-position: center, center, center 57%;
-  background-size: cover;
+    url('./echo-wave.svg');
+  background-position: center;
+  background-size: 100% 100%;
 }
 
 .echo-channel-list,

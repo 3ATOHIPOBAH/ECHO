@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 .echo-settings-scene {
-  background: linear-gradient(110deg, #0d1222dc, #17132c66), url('./components/welcome/echo-wave.jpg') center 55% / cover, #101622;
+  background: linear-gradient(110deg, #0d1222dc, #17132c66), url('./components/welcome/echo-wave.svg') center / 100% 100%, #101622;
 }
 .echo-glass-settings {
   min-width: 0;

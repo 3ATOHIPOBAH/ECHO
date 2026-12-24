@@ -69,7 +69,7 @@
 .echo-light :is(input, textarea)::placeholder { color: #6a627e; }
 
 .echo-light .echo-settings-scene {
-  background: #f0edf8 url('./components/welcome/echo-light-wallpaper.jpg') center / cover;
+  background: #f0edf8 url('./components/welcome/echo-light-wallpaper.svg') center / 100% 100%;
 }
 .echo-light [data-channel-background="aurora"] {
   --channel-wash: radial-gradient(ellipse at 18% 0%, #a9e3ce, transparent 56%),
@@ -82,7 +82,7 @@
   --channel-base: #fbf0f7;
 }
 .echo-light .echo-welcome.echo-home, .echo-light dialog.echo-dm {
-  background-image: url('./components/welcome/echo-light-wallpaper.jpg');
+  background-image: url('./components/welcome/echo-light-wallpaper.svg');
   background-position: center;
 }
 .echo-light .echo-web-sign-in { background-color: #f0edf8; }
