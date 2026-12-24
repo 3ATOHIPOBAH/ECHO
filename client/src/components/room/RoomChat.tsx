@@ -433,7 +433,7 @@ export function RoomChat({directName, onCloseDirect, id, channel, visible, accou
         const photo = message.attachment_name && photoType(message.attachment_name);
         const quoted = message.reply_body || message.reply_attachment_name || 'Сообщение';
         const quoteClass = 'mt-1 block w-full min-w-0 overflow-hidden rounded border-l-2 border-[#8976D7] bg-[#191A2A] px-2 py-1 text-left text-xs';
-        return <div key={message.id} className="space-y-2">
+        return <div key={message.id} className="echo-chat-message space-y-2">
           <article id={`echo-message-${id}-${message.id}`} aria-label={`Сообщение от ${username}`}
             className={direct ? 'echo-dm-line '+(reply?.id===message.id || highlighted===message.id?'echo-dm-mark':'') : (photo ? 'w-80 ' : 'w-fit ') + 'min-w-28 max-w-[88%] rounded-lg px-3 py-2 ' +
               (mine ? 'ml-auto bg-[#30274A] ' : 'mr-auto bg-[#1D2535] ') +
