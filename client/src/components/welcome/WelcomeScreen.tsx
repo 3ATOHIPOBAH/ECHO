@@ -113,6 +113,7 @@ export function WelcomeScreen({ onDirect, directUnread, onRoom, unread, onSessio
 
   return (
     <main className={'echo-welcome flex min-h-full items-center justify-center bg-[#101622] p-6 text-white' + (webSignIn ? ' echo-web-sign-in' : signedIn ? ' echo-home' : '')}>
+      {signedIn && !webSignIn && <div className="echo-wave-clip" aria-hidden="true" />}
       {webSignIn && <aside className="echo-sign-in-intro">
         <div className="echo-sign-in-brand"><img className="rounded-lg" src={echoIcon} alt="" width="40" height="40" /> ECHO</div>
         <div>

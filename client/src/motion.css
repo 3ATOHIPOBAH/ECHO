@@ -13,6 +13,48 @@
   to { opacity: .44; scale: 1.14; }
 }
 
+.echo-voice-scene, .echo-welcome.echo-home { position: relative; isolation: isolate; }
+dialog.echo-dm { isolation: isolate; }
+.echo-wave-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+[data-photo="yes"] .echo-wave-clip,
+[data-channel-background="aurora"] .echo-wave-clip,
+[data-channel-background="dusk"] .echo-wave-clip { display: none; }
+.echo-wave-clip:empty { background: inherit; }
+.echo-wave-clip:empty::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: inherit;
+}
+@keyframes echo-tide {
+  from { transform: scale(1.09, 1.08) translate(-2%, 1%) skewY(-1deg); }
+  to { transform: scale(1.09, 1.16) translate(2%, -2%) skewY(1deg); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .echo-wave-clip:empty::before, .echo-wave-response > div {
+    animation: echo-tide 9s ease-in-out infinite alternate;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .echo-wave-clip { display: none; }
+}
+.echo-wave-response, .echo-wave-response > div { height: 100%; }
+.echo-wave-response {
+  --voice: 0;
+  transform-origin: 50% 64%;
+  transform: scale(1, calc(1 + .21 * var(--voice))) skewY(calc(-2.2deg * var(--voice)));
+  filter: brightness(calc(1 + .34 * var(--voice)));
+  transition: transform .24s ease-out, filter .24s ease-out;
+}
+.echo-wave-response:not([style]) { transition-duration: .85s; }
+.echo-light .echo-wave-response { filter: saturate(calc(1 + .85 * var(--voice))); }
+
 @media (prefers-reduced-motion: no-preference) {
   .echo-call-tiles .echo-call-tile,
   .echo-call-dock,

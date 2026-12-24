@@ -335,7 +335,8 @@ export function App() {
 
   if (signedIn && (!birthday?.has_birth_date || (birthday.is_birthday && !birthdayDismissed))) {
     return <div className={light ? 'echo-light' : undefined}>
-      <main className="echo-settings-scene grid min-h-dvh place-items-center p-4 text-white">
+      <main className="echo-settings-scene echo-voice-scene grid min-h-dvh place-items-center p-4 text-white">
+        <div className="echo-wave-clip" aria-hidden="true" />
         <section className="echo-glass-settings w-full max-w-md space-y-4 p-6 sm:p-8">
           {!birthday ? <>
             <p role={birthError ? 'alert' : 'status'}>{birthError || 'Проверяем профиль…'}</p>
@@ -558,7 +559,7 @@ export function App() {
             {!compact && isTauri() && <VersionFooter />}
             {!isTauri() && (
               <div className={'flex shrink-0 items-center gap-2 text-sm ' + (compact ? 'w-full justify-center' : 'mt-auto flex-col pt-4')}>
-                <a href="https://github.com/3ATOHIPOBAH/ECHO/releases/latest/download/ECHO-x64-setup.exe?build=1.1.6"
+                <a href="https://github.com/3ATOHIPOBAH/ECHO/releases/latest/download/ECHO-x64-setup.exe?build=1.1.7"
                   title="Скачать ECHO для Windows x64 (.exe)"
                   className="flex items-center justify-center gap-2 self-stretch rounded-xl bg-[#6451d6] px-3 py-2.5 font-semibold text-white hover:brightness-110">
                   <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -574,7 +575,8 @@ export function App() {
           <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
             <div className="flex-1">
             {notice && <p role="status" className="px-4 pt-3 text-sm text-[#C8BFED]">{notice}</p>}
-            {settings ? <div className="echo-settings-scene flex min-h-full flex-col items-center gap-4 p-4 sm:p-8">
+            {settings ? <div className="echo-settings-scene echo-voice-scene flex min-h-full flex-col items-center gap-4 p-4 sm:p-8">
+              <div className="echo-wave-clip" aria-hidden="true" />
               {signedIn && <AccountSettings key={currentProfile?.id} onProfileSaved={refreshSavedAccounts} />}<SettingsScreen id={preferenceId} light={light} onThemeChange={setLight} />
               <button type="button" className="m-4 rounded-lg bg-[#283247] px-3 py-2" onClick={() => setTestDevices(true)}>Проверка устройств</button>
             </div> : <WelcomeScreen key={accountRevision} onDirect={social.data ? (id,name)=>setPeer([id,name]) : undefined} directUnread={social.data?.unread} unread={unread} onSessionChange={onSessionChange}

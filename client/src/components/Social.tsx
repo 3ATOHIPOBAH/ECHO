@@ -64,6 +64,7 @@ export function SocialDialog({social, peer, close, profile, select}: {
   if(peer!=='admin') {
     const name=contact?.name || peer[1];
     return <dialog ref={dialog} onCancel={close} className="echo-dm" aria-label={'Переписка с '+name}>
+      <div className="echo-wave-clip" aria-hidden="true" />
       <div className="echo-dm-layout">
         <aside className="echo-dm-list">
           <h2 className="font-semibold">Чаты</h2>

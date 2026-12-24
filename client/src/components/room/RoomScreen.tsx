@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { LiveKitService, LiveKitConfig, LiveKitEvents } from '../../services/livekit';
 import { apiClient, serverAddress, type PublicProfile, type RoomConnection } from '../../services/api';
 import { Room, Track, TrackEvent, VideoQuality } from 'livekit-client';
+import { VoiceWave } from './VoiceWave';
 import {usePreferences,shortcutMatches} from '../../hooks/preferences';
 import { pttKeys, usePushToTalk } from '../../hooks/usePushToTalk';
 import { CallDiagnostics } from './CallDiagnostics';
@@ -682,8 +683,13 @@ export function RoomScreen({
         </div>
       </div>
       {!compact && showPeople && participantsSeparator}
-      {!call ? <div data-channel-background={background} className={compact && showPeople ? 'hidden' : 'echo-settings-scene min-h-0 min-w-0 flex-1'}>{idleCall}</div> :
-      <div data-channel-background={background} className={'echo-settings-scene flex min-w-0 flex-col ' + (compact && showPeople ? 'shrink-0' : 'min-h-0 flex-1')}>
+      {!call ? <div data-channel-background={background} className={compact && showPeople ? 'hidden' : 'echo-settings-scene echo-voice-scene min-h-0 min-w-0 flex-1'}>
+        <div className="echo-wave-clip" aria-hidden="true" />
+        {idleCall}
+      </div> :
+      <div data-channel-background={background} className={'echo-settings-scene echo-voice-scene flex min-w-0 flex-col ' + (compact && showPeople ? 'shrink-0' : 'min-h-0 flex-1')}>
+        {background !== 'aurora' && background !== 'dusk' &&
+          <VoiceWave room={connectionStatus === 'connected' ? serviceRef.current?.getRoom() : null} speakers={speakers} />}
         <div className={compact && showPeople ? 'hidden' : 'min-h-0 flex-1 overflow-y-auto p-4'}>
           <div className="mx-auto w-full text-center break-words">
             <h2 className="mb-2 text-xl font-bold">{roomName}</h2>
